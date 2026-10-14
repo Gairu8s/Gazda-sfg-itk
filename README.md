@@ -44,6 +44,7 @@ Projekt je navrhnutý tak, aby core aplikácia bola oddelená od funkcií a dát
 └── 🖼️ ikona.ico             # Ikona aplikácie
 
 ---
+```
 
 ## 🧩 Podrobný popis externých modulov
 
@@ -55,7 +56,7 @@ Tento modul slúži ako objektová reprezentácia surových JSON dát stiahnutý
 - **Podrporné triedy**: `TestType`, `Institution`, `User`, `Property`, `Result` a `SysInfo`, ktoré definujú atribúty a typy jednotlivých polí v JSON súbore[cite: 2].
 - Obsahuje metódy ako `from_dict()`, ktoré automaticky konvertujú slovníkové dáta na silno typované objekty pre jednoduchšiu prácu v kóde[cite: 2].
 
-### ⚡ `funkcie.py` – logika a komunikácia s ITk
+### ⚡ `funkcie.py` –    logika a komunikácia s ITk
 Tento modul obsluhuje sieťovú komunikáciu, sťahovanie a lokálne ukladanie dát:
 - **`get_components(c, verbose)`**: Hlavná funkcia, ktorá prechádza komponenty v definovanej dávke (batch), vyhľadáva ich testovacie behy (napr. `ATLAS18_RECOVERY`, `MODULE_IV_PS_V1`, `MODULE_IV_PS_BONDED`, `MODULE_IV_AMAC`) a automaticky ich ukladá vo forme JSON súborov do lokálneho priečinka `data/module_jsons/`[cite: 3].
 - **`get_testdata(c, testID)`**: Zabezpečuje bezpečné stiahnutie detailov konkrétneho testu (`testRun`) z ITk servera vrátane ošetrenia oprávnení a chýb pripojenia (`Forbidden` exceptions)[cite: 3].
