@@ -1,4 +1,4 @@
-('C:\\Users\\ggazd\\Desktop\\Grant\\GazdaGui\\build\\GUI\\PYZ-00.pyz',
+('C:\\Users\\ggazd\\Desktop\\GazdaGUI\\itk-gazdagui\\src\\itk_gazdagui\\build\\GUI\\PYZ-00.pyz',
  [('IPython',
    'C:\\Users\\ggazd\\AppData\\Local\\Programs\\Python\\Python314\\Lib\\site-packages\\IPython\\__init__.py',
    'PYMODULE'),
