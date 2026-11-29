@@ -57,8 +57,6 @@ def apply_unicode_font(root, size=10):
     mono = next((f for f in ("DejaVu Sans Mono", "Noto Sans Mono", "Liberation Mono")
                  if f in available), family)
 
-    #print(f"[font] Tk {root.tk.call('info', 'patchlevel')}, vybraty font: {family!r}, "
-    #      f"fontov: {len(available)}, so slovencinou: {len(sk_fonts)}")
 
     for name in ("TkDefaultFont", "TkTextFont", "TkMenuFont", "TkHeadingFont",
                  "TkCaptionFont", "TkTooltipFont", "TkIconFont", "TkSmallCaptionFont"):
@@ -83,7 +81,6 @@ def apply_unicode_font(root, size=10):
     return family
 
 
-
 if getattr(sys, 'frozen', False):
     BASE_DIR = os.path.dirname(sys.executable)
 else:
@@ -91,6 +88,343 @@ else:
 DEFAULT_JSON_FILE = ""
 DEFAULT_DATA_FOLDER = os.path.join(BASE_DIR, "data")
 os.makedirs(DEFAULT_DATA_FOLDER, exist_ok=True)
+
+
+# ======================= Nastavenia aplikácie & jazyky (i18n) =======================
+SETTINGS_FILE = os.path.join(BASE_DIR, "settings.json")
+DEFAULT_SETTINGS = {"language": "sk", "show_label_options": False}
+
+
+def load_settings():
+    settings = dict(DEFAULT_SETTINGS)
+    try:
+        with open(SETTINGS_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, dict):
+            for k in DEFAULT_SETTINGS:
+                if k in data:
+                    settings[k] = data[k]
+    except Exception:
+        pass
+    if settings["language"] not in ("sk", "en"):
+        settings["language"] = "sk"
+    settings["show_label_options"] = bool(settings["show_label_options"])
+    return settings
+
+
+def save_settings(settings):
+    try:
+        with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
+            json.dump(settings, f, indent=2, ensure_ascii=False)
+    except Exception as e:
+        print("Nepodarilo sa uložiť nastavenia / Could not save settings:", e)
+
+
+SETTINGS = load_settings()
+LANG = SETTINGS["language"]
+LANG_CODES = ["sk", "en"]
+LANG_NAMES = {"sk": "Slovenčina", "en": "English"}
+_LANG_IDX = {"sk": 0, "en": 1}
+
+# Interné kódy pre rozbaľovacie zoznamy (nezávislé od jazyka)
+STATUS_CODES = ["all", "passed", "failed"]
+STATUS_KEYS = ["flt_all", "flt_passed", "flt_failed"]
+SORT_CODES = ["sn", "date", "type", "filename"]
+SORT_KEYS = ["sort_sn", "sort_date", "sort_type", "sort_file"]
+ORDER_CODES = ["asc", "desc"]
+ORDER_KEYS = ["ord_asc", "ord_desc"]
+
+# kľúč: (slovensky, anglicky)
+TR = {
+    # --- záložky ---
+    "tab_file": (" 📄 Json inspector ", " 📄 Json inspector "),
+    "tab_folder": (" 📁 Hromadná kontrola ", " 📁 Bulk check "),
+    "tab_functions": (" \u2699\ufe0f Funkcie ", " \u2699\ufe0f Functions "),
+    "tab_class": (" 🔍 Class Inspector ", " 🔍 Class Inspector "),
+    "tab_about": (" \u2139\ufe0f About ", " \u2139\ufe0f About "),
+    "tab_settings": (" 🌐 Nastavenia ", " 🌐 Settings "),
+
+    # --- spoločné ---
+    "warn_title": ("Upozornenie", "Warning"),
+    "err_title": ("Chyba", "Error"),
+    "browse": ("Prehliadať...", "Browse..."),
+    "load": ("Načítať", "Load"),
+    "reload": ("Obnoviť", "Refresh"),
+    "sel_class": ("Vyber triedu (Class):", "Select class:"),
+    "connect_pts": ("Spojiť body", "Connect points"),
+    "theme_dark": ("🌙 Tmavý režim", "🌙 Dark mode"),
+    "theme_light": ("\u2600\ufe0f Svetlý režim", "\u2600\ufe0f Light mode"),
+
+    # --- vyhľadávací dialóg ---
+    "find_title": ("🔍 Vyhľadávanie v JSON (Ctrl+F)", "🔍 Search in JSON (Ctrl+F)"),
+    "find_label": ("Hľadať text:", "Search text:"),
+    "find_prev": ("◀ Predchádzajúci", "◀ Previous"),
+    "find_next": ("Ďalší ▶", "Next ▶"),
+    "find_close": ("Zatvoriť", "Close"),
+    "find_none": ("Nenájdené žiadne zhody.", "No matches found."),
+    "find_found": ("Nájdené: {i} / {n}", "Found: {i} / {n}"),
+
+    # --- kontextové menu ---
+    "ctx_sn": ("📋 Kopírovať sériové číslo (SN)", "📋 Copy serial number (SN)"),
+    "ctx_name": ("📄 Kopírovať názov súboru", "📄 Copy file name"),
+    "ctx_path": ("📂 Kopírovať celú cestu k súboru", "📂 Copy full file path"),
+
+    # --- záložka Json inspector ---
+    "file_frame": (" Načítanie súboru ", " Load file "),
+    "file_label": ("Súbor / Cesta:", "File / Path:"),
+    "sel_frame": (" Výber sekcie / triedy z JSON súboru ", " Select section / class from JSON file "),
+    "btn_find": ("🔍 Hľadať (Ctrl+F)", "🔍 Search (Ctrl+F)"),
+    "btn_plot": ("📈 Vytvoriť graf", "📈 Create graph"),
+    "detail_frame": (" Detail súboru (Stlačte Ctrl+F pre vyhľadávanie v texte) ", " File detail (Press Ctrl+F to search in text) "),
+    "dlg_choose_json": ("Vyberte JSON súbor", "Select JSON file"),
+    "st_pass": ("✓ TEST PREŠIEL (PASSED)", "✓ TEST PASSED"),
+    "st_fail": ("✗ TEST NEPREŠIEL (FAILED)", "✗ TEST FAILED"),
+    "st_unknown": ("? STAV NEZNÁMY / NETESTOVANÉ", "? STATUS UNKNOWN / NOT TESTED"),
+    "msg_enter_path": ("Zadajte názov alebo cestu k súboru.", "Enter a file name or path."),
+    "msg_file_missing": ("Súbor '{p}' neexistuje!", "File '{p}' does not exist!"),
+    "err_processing": ("Chyba spracovania", "Processing error"),
+    "msg_load_fail": ("Nepodarilo sa načítať JSON súbor:\n{e}", "Failed to load JSON file:\n{e}"),
+    "sec_summary": ("-- Súhrn --", "-- Summary --"),
+    "sec_full": ("-- Celý JSON --", "-- Full JSON --"),
+    "sum_title": ("=== ŠTRUKTÚROVANÝ PREHĽAD SÚBORU ===", "=== STRUCTURED FILE OVERVIEW ==="),
+    "sum_id": ("ID Testu: {v}", "Test ID: {v}"),
+    "sum_date": ("Dátum / Čas: {v}", "Date / Time: {v}"),
+    "p_pass": ("PASSED (Prešiel)", "PASSED"),
+    "p_fail": ("FAILED (Neprešiel)", "FAILED"),
+    "p_na": ("N/A (Neuvedené)", "N/A (Not specified)"),
+    "sum_result": ("Výsledok testu: {v}", "Test result: {v}"),
+    "sum_type": ("Typ Testu: {v}", "Test type: {v}"),
+    "sum_sn": ("Sériové číslo (SN): {v}", "Serial number (SN): {v}"),
+    "sum_method": ("Recovery Metóda: {v}", "Recovery method: {v}"),
+    "sum_duration": ("Trvanie testu (Duration): {v}", "Test duration: {v}"),
+    "sum_sections": ("\n--- Dostupné sekcie / triedy v súbore ---", "\n--- Available sections / classes in file ---"),
+    "hdr_overall": ("=== VŠEOBECNÉ INFORMÁCIE (Overall) ===\n\n", "=== GENERAL INFORMATION (Overall) ===\n\n"),
+    "hdr_section": ("=== TRIEDA / SEKCIA: {v} ===\n\n", "=== CLASS / SECTION: {v} ===\n\n"),
+
+    # --- grafy ---
+    "msg_graph_load_first": ("Najprv načítajte JSON súbor.", "Load a JSON file first."),
+    "msg_no_results": ("V načítanom súbore sa nenachádza sekcia 'results'.", "The loaded file has no 'results' section."),
+    "err_library": ("Chyba knižnice", "Library error"),
+    "msg_matplotlib": (
+        "Na vykreslenie grafu je potrebná knižnica 'matplotlib'.\nNainštalujte ju v termináli pomocou: pip install matplotlib",
+        "The 'matplotlib' library is required to draw the graph.\nInstall it in the terminal with: pip install matplotlib"),
+    "msg_pick_curve": ("Zvoľte aspoň jednu krivku na vykreslenie (CURRENT alebo CURRENT_RMS).",
+                       "Select at least one curve to plot (CURRENT or CURRENT_RMS)."),
+    "err_data": ("Chyba dát", "Data error"),
+    "msg_no_quantity": ("Zvolená veličina (CURRENT / CURRENT_RMS) sa v tomto súbore nenachádza.",
+                        "The selected quantity (CURRENT / CURRENT_RMS) is not present in this file."),
+    "msg_no_valid_plot": ("V sekcii 'results' sa nenájdu platné dáta pre graf (I-V ani HV stability).",
+                          "No valid graph data found in 'results' (neither I-V nor HV stability)."),
+    "plot_iv_curve": ("I-V Charakteristika", "I-V characteristic"),
+    "plot_iv_title": ("Volt-Ampérová charakteristika (I-V)", "Current-voltage characteristic (I-V)"),
+    "plot_ylabel_ps": ("Current [nA] (z PS_CURRENT)", "Current [nA] (from PS_CURRENT)"),
+    "plot_date": ("Dátum: {v}", "Date: {v}"),
+    "plot_status": ("Stav: {v}", "Status: {v}"),
+    "plot_duration": (" | Trvanie: {v}", " | Duration: {v}"),
+    "plot_method_line": ("λ Metóda: {m}{dur} | Dátum: {d} |", "λ Method: {m}{dur} | Date: {d} |"),
+    "plot_method_line2": ("λ Metóda: {m} | Trvanie: {dur} | Dátum: {d} | Posun: 0V",
+                          "λ Method: {m} | Duration: {dur} | Date: {d} | Shift: 0V"),
+    "plot_title_sn": ("Modul SN: {sn} — I-V charakteristiky", "Module SN: {sn} — I-V characteristics"),
+    "plot_title_cmp": ("Porovnanie I-V charakteristík", "I-V characteristics comparison"),
+    "plot_vbd_shift": ("Posun VBD{s}: {d}", "VBD shift{s}: {d}"),
+    "msg_hv_pick_curve": ("Pre HV stability graf zvoľte aspoň jednu krivku (CURRENT alebo CURRENT_RMS).",
+                          "For the HV stability graph select at least one curve (CURRENT or CURRENT_RMS)."),
+    "msg_no_quantity_folder": ("Zvolená veličina sa v označených súboroch nenachádza.",
+                               "The selected quantity is not present in the selected files."),
+    "msg_no_valid_folder": ("V označených súboroch sa nenájdu žiadne platné dáta na zobrazenie.",
+                            "No valid data to display in the selected files."),
+
+    # --- záložka Hromadná kontrola ---
+    "folder_frame": (" Nastavenie priečinka ", " Folder settings "),
+    "folder_label": ("Priečinok:", "Folder:"),
+    "scan_btn": ("🔄 Načítať znova", "🔄 Reload"),
+    "expand_all": ("➕ Rozbaliť všetko", "➕ Expand all"),
+    "collapse_all": ("➖ Zbaliť všetko", "➖ Collapse all"),
+    "filter_frame": (" Vyhľadávanie, Filtrovanie & Zoraďovanie ", " Search, Filter & Sort "),
+    "flt_search": ("🔍 Vyhľadať:", "🔍 Search:"),
+    "flt_status": ("🚦 Stav:", "🚦 Status:"),
+    "flt_all": ("Všetky moduly", "All modules"),
+    "flt_passed": ("Iba prešlé (ALL PASSED)", "Only passed (ALL PASSED)"),
+    "flt_failed": ("Iba zlyhané (FAILED)", "Only failed (FAILED)"),
+    "only_recovery": ("\U0001F6E0\ufe0f Len 'Module Recovery'", "\U0001F6E0\ufe0f Only 'Module Recovery'"),
+    "only_hv": ("⚡ Len 'HvStability'", "⚡ Only 'HvStability'"),
+    "sort_label": ("📊 Zoradiť:", "📊 Sort by:"),
+    "sort_sn": ("Sériového čísla (SN)", "Serial number (SN)"),
+    "sort_date": ("Dátumu / Času", "Date / Time"),
+    "sort_type": ("Typu testu", "Test type"),
+    "sort_file": ("Názvu súboru", "File name"),
+    "ord_asc": ("Vzostupne (A-Z)", "Ascending (A-Z)"),
+    "ord_desc": ("Zostupne (Z-A)", "Descending (Z-A)"),
+    "graph_frame": (" 📈 Hromadný graf: Výber & Legendy ", " 📈 Bulk graph: Selection & Legends "),
+    "sel_all": ("☑ Označiť všetko", "☑ Select all"),
+    "desel_all": ("☐ Odoznačiť všetko", "☐ Deselect all"),
+    "plot_multi": ("📈 Vykresliť označené testy v grafe", "📈 Plot selected tests"),
+    "loading": ("Načítavam...", "Loading..."),
+    "table_frame": (" Zoznam testov ", " Test list "),
+    "col_module": (" Modul / SN", " Module / SN"),
+    "col_select": ("Výber (☑)", "Select (☑)"),
+    "col_file": ("Názov Súboru", "File name"),
+    "col_type": ("Typ Testu", "Test type"),
+    "col_date": ("Dátum / Čas", "Date / Time"),
+    "col_passed": ("Výsledok (Passed)", "Result (Passed)"),
+    "err_folder_missing": ("\u26a0\ufe0f Priečinok '{p}' neexistuje!", "\u26a0\ufe0f Folder '{p}' does not exist!"),
+    "err_no_json": ("V priečinku '{p}' sa nenachádzajú žiadne .json súbory.", "No .json files found in folder '{p}'."),
+    "dlg_choose_folder": ("Vyberte priečinok s JSON súbormi", "Select folder with JSON files"),
+    "unknown_module": ("Neznámy Modul", "Unknown module"),
+    "load_error_module": ("Chyba Načítania", "Load error"),
+    "file_error": ("Chyba súboru", "File error"),
+    "mod_failed": ("✗ FAILED ({p}/{t} Prešlo)", "✗ FAILED ({p}/{t} passed)"),
+    "module_node": ("📦 Modul: {sn}", "📦 Module: {sn}"),
+    "n_tests": ("({n} testov)", "({n} tests)"),
+    "row_pass": ("✓ PASSED (Prešiel)", "✓ PASSED"),
+    "row_fail": ("✗ FAILED (Neprešiel)", "✗ FAILED"),
+    "stats": (
+        "Zobrazené Moduly: {m}   |   Súbory: {f}   |   ✓ PASSED: {p}   |   ✗ FAILED: {fa}   |   ? Neznáme: {u}",
+        "Modules shown: {m}   |   Files: {f}   |   ✓ PASSED: {p}   |   ✗ FAILED: {fa}   |   ? Unknown: {u}"),
+    "copy_title": ("Kopírovanie", "Copy"),
+    "copied_sn": ("Sériové číslo ' {v} ' bolo skopírované.", "Serial number ' {v} ' was copied."),
+    "copied_name": ("Názov súboru ' {v} ' bol skopírovaný.", "File name ' {v} ' was copied."),
+    "copied_path": ("Cesta k súboru bola skopírovaná:\n{v}", "File path was copied:\n{v}"),
+    "msg_select_files": ("Označte najprv súbory pomocou políčok ☑ v tabuľke alebo vyberte riadky v tabuľke!",
+                         "First check files using the ☑ boxes in the table, or select rows in the table!"),
+
+    # --- záložka Funkcie ---
+    "user_frame": (" Aktuálny používateľ ", " Current user "),
+    "auth_frame": (" Autentifikácia & Načítanie funkcií ", " Authentication & Loading functions "),
+    "show_codes": ("Zobraziť access kódy", "Show access codes"),
+    "login_btn": ("Overiť & Načítať funkcie.py", "Verify & Load funkcie.py"),
+    "avail_frame": (" Dostupné funkcie z funkcie.py ", " Available functions from funkcie.py "),
+    "sel_fn": ("Vyber funkciu:", "Select function:"),
+    "fn_args": ("Argumenty (oddelené čiarkou):", "Arguments (comma-separated):"),
+    "fn_args_hint": ("Napr.: args (k dispozícii sú: client, args, verbose, bad_connection, w_data)",
+                     "E.g.: args (available: client, args, verbose, bad_connection, w_data)"),
+    "fn_desc_label": ("Popis funkcie:", "Function description:"),
+    "fn_exec": ("Spustiť zvolenú funkciu", "Run selected function"),
+    "fn_ready": ("Stav: Pripravené", "Status: Ready"),
+    "fn_running": ("Stav: ⏳ Funkcia prebieha...", "Status: ⏳ Function is running..."),
+    "fn_done": ("Stav: ✅ Hotovo", "Status: ✅ Done"),
+    "fn_error": ("Stav: ❌ Chyba", "Status: ❌ Error"),
+    "msg_codes": ("Zadajte oba Access kódy.", "Enter both Access codes."),
+    "msg_fn_file_missing": ("Súbor 'funkcie.py' nebol nájdený v priečinku aplikácie!",
+                            "File 'funkcie.py' was not found in the application folder!"),
+    "ok_title": ("Úspech", "Success"),
+    "msg_auth_ok": ("Autentifikácia prebehla úspešne a funkcie boli načítané!",
+                    "Authentication succeeded and the functions were loaded!"),
+    "auth_fail": ("Autentifikácia alebo načítanie zlyhalo:\n{e}", "Authentication or loading failed:\n{e}"),
+    "no_doc_fn": ("Bez popisu (docstring).", "No description (docstring)."),
+    "fn_desc_fmt": ("Funkcia: {fn}\n\nPopis:\n{doc}", "Function: {fn}\n\nDescription:\n{doc}"),
+    "msg_pick_fn": ("Zvoľte platnú funkciu zo zoznamu.", "Select a valid function from the list."),
+    "result_title": ("Výsledok", "Result"),
+    "fn_success_msg": ("Funkcia '{fn}' úspešne prebehla.\nVýsledok: {r}", "Function '{fn}' finished successfully.\nResult: {r}"),
+    "err_fn_exec": ("Chyba pri vykonávaní funkcie '{fn}':\n{e}", "Error while running function '{fn}':\n{e}"),
+
+    # --- záložka Class Inspector ---
+    "class_frame": (" Inšpekcia tried v modulegazda ", " Class inspection in modulegazda "),
+    "class_detail": ("Detail vybranej class:", "Selected class detail:"),
+    "cls_module_missing": (
+        "ERROR: Modul 'modulegazda' nebol nájdený!\nUistite sa, že súbor 'modulegazda.py' je v rovnakom priečinku ako tento skript.",
+        "ERROR: Module 'modulegazda' was not found!\nMake sure the file 'modulegazda.py' is in the same folder as this script."),
+    "cls_none": ("V module 'modulegazda' sa nenachádzajú žiadne triedy.", "No classes found in module 'modulegazda'."),
+    "cls_no_doc": ("Bez dokumentácie (docstring).", "No documentation (docstring)."),
+    "cls_header": ("=== TRIEDA: {n} ===", "=== CLASS: {n} ==="),
+    "cls_inherits": ("Dedičnosť od: {v}", "Inherits from: {v}"),
+    "cls_doc_hdr": ("\n--- Dokumentácia ---", "\n--- Documentation ---"),
+    "cls_methods_hdr": ("\n--- Metódy ({n}) ---", "\n--- Methods ({n}) ---"),
+    "cls_no_methods": ("Žiadne metódy.", "No methods."),
+    "cls_attrs_hdr": ("\n--- Atribúty / Polia ({n}) ---", "\n--- Attributes / Fields ({n}) ---"),
+    "cls_no_attrs": ("Žiadne špeciálne atribúty.", "No special attributes."),
+
+    # --- záložka About ---
+    "about_frame": (" O aplikácii & Prehľad ovládania ", " About & Controls overview "),
+    "about_text": (
+        "=== 📄 1. JSON INSPECTOR ===\n"
+        "• Načítanie súboru: Možnosť zadať cestu ručne alebo vybrať JSON súbor cez tlačidlo „Prehliadať...“.\n"
+        "• Výber sekcie/triedy: Zobrazenie konkrétnych častí JSON súboru (Súhrn, Overall, Celý JSON alebo špecifické triedy).\n"
+        "• Vizuálny stav testu: Farebné označenie, či test prešiel (PASSED) alebo zlyhal (FAILED).\n"
+        "• Vyhľadávanie (Ctrl+F): Pokročilé vyhľadávanie reťazcov v texte JSON súboru s podsvietením zhôd.\n"
+        "• Vykreslenie grafu: Generovanie I-V charakteristiky alebo priebehu HV stability (CURRENT / CURRENT_RMS, spájanie bodov).\n"
+        "\n"
+        "=== 📁 2. HROMADNÁ KONTROLA ===\n"
+        "• Skenovanie priečinka: Automatické načítanie všetkých JSON súborov zo zadaného adresára zoskupených podľa sériového čísla (SN) modulu.\n"
+        "• Filtrovanie a vyhľadávanie:\n"
+        "  - Vyhľadávacie pole pre filtrovanie podľa SN, názvu súboru alebo typu testu.\n"
+        "  - Stavové filtre (Všetky moduly, Iba prešlé, Iba zlyhané).\n"
+        "  - Filtre „Len 'Module Recovery'“ a „Len 'HvStability'“.\n"
+        "• Zoraďovanie (s formátom dátumu dd/mm/yyyy a predvoleným zoradením zostupne) a zaškrtávanie pre hromadné vykresľovanie testov.\n"
+        "\n"
+        "=== \u2699\ufe0f 3. FUNKCIE ===\n"
+        "• Autentifikácia pomocou Access Code 1 & Access Code 2.\n"
+        "• Dynamické načítanie funkcií zo súboru funkcie.py.\n"
+        "\n"
+        "=== 🔍 4. CLASS INSPECTOR ===\n"
+        "• Inšpekcia tried v module modulegazda.\n"
+        "\n"
+        "=== \u2139\ufe0f 5. ABOUT ===\n"
+        "• Informácie o aplikácii, prepínanie tmavého a svetlého režimu.\n"
+        "\n"
+        "=== 🌐 6. NASTAVENIA ===\n"
+        "• Výber jazyka aplikácie (slovenčina / angličtina).\n"
+        "• Zapnutie / vypnutie prepínačov popisov grafu (SN, Dátum, Stav, VBD) v hromadnej kontrole.\n"
+        "• Nastavenia sa ukladajú do súboru settings.json.\n",
+
+        "=== 📄 1. JSON INSPECTOR ===\n"
+        "• Loading a file: Enter the path manually or choose a JSON file with the \"Browse...\" button.\n"
+        "• Section/class selection: Shows specific parts of the JSON file (Summary, Overall, Full JSON or specific classes).\n"
+        "• Visual test status: Colour label showing whether the test passed (PASSED) or failed (FAILED).\n"
+        "• Search (Ctrl+F): Advanced string search in the JSON text with highlighted matches.\n"
+        "• Graph: Generates the I-V characteristic or the HV stability trend (CURRENT / CURRENT_RMS, connecting points).\n"
+        "\n"
+        "=== 📁 2. BULK CHECK ===\n"
+        "• Folder scan: Automatically loads all JSON files from the given directory, grouped by module serial number (SN).\n"
+        "• Filtering and searching:\n"
+        "  - Search field for filtering by SN, file name or test type.\n"
+        "  - Status filters (All modules, Only passed, Only failed).\n"
+        "  - Filters \"Only 'Module Recovery'\" and \"Only 'HvStability'\".\n"
+        "• Sorting (date format dd/mm/yyyy, descending by default) and check boxes for bulk plotting of tests.\n"
+        "\n"
+        "=== \u2699\ufe0f 3. FUNCTIONS ===\n"
+        "• Authentication using Access Code 1 & Access Code 2.\n"
+        "• Dynamic loading of functions from the funkcie.py file.\n"
+        "\n"
+        "=== 🔍 4. CLASS INSPECTOR ===\n"
+        "• Inspection of classes in the modulegazda module.\n"
+        "\n"
+        "=== \u2139\ufe0f 5. ABOUT ===\n"
+        "• Information about the application, switching between dark and light mode.\n"
+        "\n"
+        "=== 🌐 6. SETTINGS ===\n"
+        "• Application language selection (Slovak / English).\n"
+        "• Show / hide the graph label toggles (SN, Date, Status, VBD) in the bulk check.\n"
+        "• Settings are stored in the settings.json file.\n"),
+
+    # --- záložka Nastavenia ---
+    "set_lang_frame": (" Jazyk / Language ", " Jazyk / Language "),
+    "set_lang_label": ("Jazyk aplikácie:", "Application language:"),
+    "set_graph_frame": (" Hromadný graf ", " Bulk graph "),
+    "set_label_opts": ("Zobraziť prepínače popisov grafu (SN, Dátum, Stav, VBD)",
+                       "Show graph label toggles (SN, Date, Status, VBD)"),
+    "set_label_hint": ("Prepínače sa zobrazia v záložke Hromadná kontrola pri hromadnom grafe a určujú, čo sa zobrazí v legende.",
+                       "The toggles appear in the Bulk check tab next to the bulk graph and control what is shown in the legend."),
+    "lbl_sn": ("SN", "SN"),
+    "lbl_date": ("Dátum", "Date"),
+    "lbl_status": ("Stav", "Status"),
+    "lbl_vbd": ("VBD", "VBD"),
+}
+
+# spätné vyhľadávanie: text (sk aj en) -> kľúč; používa sa pri prepnutí jazyka
+REV = {}
+for _k, _v in TR.items():
+    for _t in _v:
+        REV.setdefault(_t, _k)
+
+
+def tr(key, **kw):
+    entry = TR.get(key)
+    if entry is None:
+        return key
+    text = entry[_LANG_IDX.get(LANG, 0)]
+    return text.format(**kw) if kw else text
+
 
 
 def load_external_module(module_name):
@@ -350,7 +684,7 @@ def extract_iv_data_from_results(results_list):
         elif code in ("PS_CURRENT", "PS_I") and isinstance(val, list) and current_vals is None:
             if "[UA]" in name.upper() or "uA" in name:
                 current_vals = [x * 1000.0 for x in val]
-                ylabel = "Current [nA] (z PS_CURRENT)"
+                ylabel = tr("plot_ylabel_ps")
             else:
                 current_vals = val
                 ylabel = name or "PS Current"
@@ -371,7 +705,7 @@ class FindDialog(tk.Toplevel):
         super().__init__(parent)
         self.parent = parent
         self.text_widget = text_widget
-        self.title("Vyhľadávanie v JSON (Ctrl+F)")
+        self.title(tr("find_title"))
         self.geometry("420x150")
         self.resizable(False, False)
         self.transient(parent)
@@ -382,7 +716,7 @@ class FindDialog(tk.Toplevel):
         frame = ttk.Frame(self, padding=15)
         frame.pack(fill="both", expand=True)
 
-        ttk.Label(frame, text="Hľadať text:").grid(row=0, column=0, sticky="w", pady=5)
+        ttk.Label(frame, text=tr("find_label")).grid(row=0, column=0, sticky="w", pady=5)
 
         self.search_var = tk.StringVar()
         self.search_var.trace_add("write", self.on_search_change)
@@ -394,13 +728,13 @@ class FindDialog(tk.Toplevel):
         self.lbl_status = ttk.Label(frame, text="", font=(UI_FONT_FAMILY, 9, "italic"))
         self.lbl_status.grid(row=1, column=0, columnspan=3, sticky="w", pady=2)
 
-        btn_prev = ttk.Button(frame, text="◀ Predchádzajúci", command=self.find_prev, bootstyle="outline-secondary")
+        btn_prev = ttk.Button(frame, text=tr("find_prev"), command=self.find_prev, bootstyle="outline-secondary")
         btn_prev.grid(row=2, column=0, pady=10, padx=2)
 
-        btn_next = ttk.Button(frame, text="Ďalší ▶", command=self.find_next, bootstyle="primary")
+        btn_next = ttk.Button(frame, text=tr("find_next"), command=self.find_next, bootstyle="primary")
         btn_next.grid(row=2, column=1, pady=10, padx=2)
 
-        btn_close = ttk.Button(frame, text="Zatvoriť", command=self.close, bootstyle="outline-danger")
+        btn_close = ttk.Button(frame, text=tr("find_close"), command=self.close, bootstyle="outline-danger")
         btn_close.grid(row=2, column=2, pady=10, padx=2)
 
         self.entry.bind("<Return>", lambda e: self.find_next())
@@ -436,7 +770,7 @@ class FindDialog(tk.Toplevel):
             self.current_index = 0
             self.highlight_current()
         else:
-            self.lbl_status.config(text="Nenájdené žiadne zhody.")
+            self.lbl_status.config(text=tr("find_none"))
 
     def highlight_current(self):
         self.text_widget.tag_remove("find_current", "1.0", tk.END)
@@ -444,7 +778,7 @@ class FindDialog(tk.Toplevel):
             pos, end_pos = self.matches[self.current_index]
             self.text_widget.tag_add("find_current", pos, end_pos)
             self.text_widget.see(pos)
-            self.lbl_status.config(text=f"Nájdené: {self.current_index + 1} / {len(self.matches)}")
+            self.lbl_status.config(text=tr("find_found", i=self.current_index + 1, n=len(self.matches)))
 
     def find_next(self):
         if not self.matches:
@@ -492,6 +826,7 @@ class GazdaAppGUI(ttk.Window):
         self.plot_show_date_var = tk.BooleanVar(value=True)
         self.plot_show_status_var = tk.BooleanVar(value=True)
         self.plot_show_vbd_var = tk.BooleanVar(value=True)
+        self.show_label_options_var = tk.BooleanVar(value=SETTINGS["show_label_options"])
 
         # Prepínače pre graf HV stability (CURRENT / CURRENT_RMS) a spojenie bodov
         self.plot_hv_current_var = tk.BooleanVar(value=True)
@@ -504,24 +839,28 @@ class GazdaAppGUI(ttk.Window):
         self.notebook.pack(fill="both", expand=True, padx=10, pady=10)
 
         self.tab_file = ttk.Frame(self.notebook)
-        self.notebook.add(self.tab_file, text=" Json inspector ")
+        self.notebook.add(self.tab_file, text=tr("tab_file"))
         self.setup_file_tab()
 
         self.tab_folder = ttk.Frame(self.notebook)
-        self.notebook.add(self.tab_folder, text=" Hromadná kontrola ")
+        self.notebook.add(self.tab_folder, text=tr("tab_folder"))
         self.setup_folder_tab()
 
         self.tab_functions = ttk.Frame(self.notebook)
-        self.notebook.add(self.tab_functions, text=" Funkcie ")
+        self.notebook.add(self.tab_functions, text=tr("tab_functions"))
         self.setup_functions_tab()
 
         self.tab_class = ttk.Frame(self.notebook)
-        self.notebook.add(self.tab_class, text=" Class Inspector ")
+        self.notebook.add(self.tab_class, text=tr("tab_class"))
         self.setup_class_tab()
 
         self.tab_about = ttk.Frame(self.notebook)
-        self.notebook.add(self.tab_about, text=" About ")
+        self.notebook.add(self.tab_about, text=tr("tab_about"))
         self.setup_about_tab()
+
+        self.tab_settings = ttk.Frame(self.notebook)
+        self.notebook.add(self.tab_settings, text=tr("tab_settings"))
+        self.setup_settings_tab()
 
         self.apply_theme_colors()
         self.setup_context_menu()
@@ -548,10 +887,10 @@ class GazdaAppGUI(ttk.Window):
 
         if self.is_dark_mode:
             self.style.theme_use("darkly")
-            self.btn_theme.config(text="Tmavý režim", bootstyle="outline-light")
+            self.btn_theme.config(text=tr("theme_dark"), bootstyle="outline-light")
         else:
             self.style.theme_use("flatly")
-            self.btn_theme.config(text="Svetlý režim", bootstyle="outline-dark")
+            self.btn_theme.config(text=tr("theme_light"), bootstyle="outline-dark")
 
         self.apply_theme_colors()
 
@@ -600,29 +939,29 @@ class GazdaAppGUI(ttk.Window):
 
     def setup_context_menu(self):
         self.context_menu = tk.Menu(self, tearoff=0)
-        self.context_menu.add_command(label="Kopírovať sériové číslo (SN)", command=self.copy_selected_sn)
-        self.context_menu.add_command(label="Kopírovať názov súboru", command=self.copy_selected_filename)
-        self.context_menu.add_command(label="Kopírovať celú cestu k súboru", command=self.copy_selected_filepath)
+        self.context_menu.add_command(label=tr("ctx_sn"), command=self.copy_selected_sn)
+        self.context_menu.add_command(label=tr("ctx_name"), command=self.copy_selected_filename)
+        self.context_menu.add_command(label=tr("ctx_path"), command=self.copy_selected_filepath)
 
     def setup_file_tab(self):
-        input_frame = ttk.LabelFrame(self.tab_file, text=" Načítanie súboru ", padding=10)
+        input_frame = ttk.LabelFrame(self.tab_file, text=tr("file_frame"), padding=10)
         input_frame.pack(fill="x", padx=10, pady=5)
 
-        ttk.Label(input_frame, text="Súbor / Cesta:").grid(row=0, column=0, sticky="w", padx=5, pady=5)
+        ttk.Label(input_frame, text=tr("file_label")).grid(row=0, column=0, sticky="w", padx=5, pady=5)
 
         self.file_path_var = tk.StringVar()
         self.file_entry = ttk.Entry(input_frame, textvariable=self.file_path_var, width=30)
         self.file_entry.grid(row=0, column=1, sticky="ew", padx=5, pady=5)
 
-        browse_btn = ttk.Button(input_frame, text="Prehliadať...", command=self.browse_file)
+        browse_btn = ttk.Button(input_frame, text=tr("browse"), command=self.browse_file)
         browse_btn.grid(row=0, column=2, padx=5, pady=5)
 
-        load_btn = ttk.Button(input_frame, text="Načítať", command=self.load_json_file)
+        load_btn = ttk.Button(input_frame, text=tr("load"), command=self.load_json_file)
         load_btn.grid(row=0, column=3, padx=5, pady=5)
 
         self.btn_theme = ttk.Button(
             input_frame,
-            text="Tmavý režim",
+            text=tr("theme_dark"),
             command=self.toggle_theme,
             bootstyle="outline-light"
         )
@@ -630,10 +969,10 @@ class GazdaAppGUI(ttk.Window):
 
         input_frame.columnconfigure(1, weight=1)
 
-        self.select_frame = ttk.LabelFrame(self.tab_file, text=" Výber sekcie / triedy z JSON súboru ", padding=10)
+        self.select_frame = ttk.LabelFrame(self.tab_file, text=tr("sel_frame"), padding=10)
         self.select_frame.pack(fill="x", padx=10, pady=5)
 
-        ttk.Label(self.select_frame, text="Vyber triedu (Class):", anchor="w").pack(side="left", padx=(0, 5))
+        ttk.Label(self.select_frame, text=tr("sel_class"), anchor="w").pack(side="left", padx=(0, 5))
 
         self.selected_section_var = tk.StringVar()
         self.json_section_combo = ttk.Combobox(
@@ -645,13 +984,13 @@ class GazdaAppGUI(ttk.Window):
         self.json_section_combo.pack(side="left", padx=5)
         self.json_section_combo.bind("<<ComboboxSelected>>", self.display_json_section)
 
-        reload_json_btn = ttk.Button(self.select_frame, text="Obnoviť", command=self.display_json_section)
+        reload_json_btn = ttk.Button(self.select_frame, text=tr("reload"), command=self.display_json_section)
         reload_json_btn.pack(side="left", padx=5)
 
-        btn_find = ttk.Button(self.select_frame, text="Hľadať (Ctrl+F)", command=self.open_find_dialog, bootstyle="outline-info")
+        btn_find = ttk.Button(self.select_frame, text=tr("btn_find"), command=self.open_find_dialog, bootstyle="outline-info")
         btn_find.pack(side="left", padx=5)
 
-        self.btn_plot_results = ttk.Button(self.select_frame, text="Vytvoriť graf", command=self.create_graph_from_results)
+        self.btn_plot_results = ttk.Button(self.select_frame, text=tr("btn_plot"), command=self.create_graph_from_results)
         self.btn_plot_results.pack(side="left", padx=5)
 
         ttk.Checkbutton(
@@ -670,7 +1009,7 @@ class GazdaAppGUI(ttk.Window):
 
         ttk.Checkbutton(
             self.select_frame,
-            text="Spojiť body",
+            text=tr("connect_pts"),
             variable=self.plot_connect_points_var,
             bootstyle="square-toggle"
         ).pack(side="left", padx=4)
@@ -683,7 +1022,7 @@ class GazdaAppGUI(ttk.Window):
         )
         self.status_label.pack(side="right", padx=10)
 
-        display_frame = ttk.LabelFrame(self.tab_file, text=" Detail súboru (Stlačte Ctrl+F pre vyhľadávanie v texte) ", padding=10)
+        display_frame = ttk.LabelFrame(self.tab_file, text=tr("detail_frame"), padding=10)
         display_frame.pack(fill="both", expand=True, padx=10, pady=(0, 10))
 
         self.file_text = tk.Text(display_frame, wrap="word")
@@ -696,7 +1035,7 @@ class GazdaAppGUI(ttk.Window):
 
     def browse_file(self):
         filename = filedialog.askopenfilename(
-            title="Vyberte JSON súbor",
+            title=tr("dlg_choose_json"),
             filetypes=[("JSON files", "*.json"), ("All files", "*.*")]
         )
         if filename:
@@ -712,17 +1051,17 @@ class GazdaAppGUI(ttk.Window):
 
         if passed is True or str(passed).lower() == "true":
             self.status_label.config(
-                text="✓ TEST PREŠIEL (PASSED)",
+                text=tr("st_pass"),
                 bootstyle="success-inverse"
             )
         elif passed is False or str(passed).lower() == "false":
             self.status_label.config(
-                text="✗ TEST NEPREŠIEL (FAILED)",
+                text=tr("st_fail"),
                 bootstyle="danger-inverse"
             )
         else:
             self.status_label.config(
-                text="? STAV NEZNÁMY / NETESTOVANÉ",
+                text=tr("st_unknown"),
                 bootstyle="secondary-inverse"
             )
 
@@ -730,18 +1069,18 @@ class GazdaAppGUI(ttk.Window):
         filepath = self.file_path_var.get().strip()
 
         if not filepath:
-            messagebox.showwarning("Upozornenie", "Zadajte názov alebo cestu k súboru.")
+            messagebox.showwarning(tr("warn_title"), tr("msg_enter_path"))
             return
 
         if not os.path.exists(filepath):
-            messagebox.showerror("Chyba", f"Súbor '{filepath}' neexistuje!")
+            messagebox.showerror(tr("err_title"), tr("msg_file_missing", p=filepath))
             return
 
         try:
             with open(filepath, "r", encoding="utf-8") as f:
                 self.current_json_data = json.load(f)
 
-            options = ["-- Súhrn --", "-- Celý JSON --", "Overall"]
+            options = [tr("sec_summary"), tr("sec_full"), "Overall"]
 
             if isinstance(self.current_json_data, dict):
                 other_keys = [k for k in self.current_json_data.keys() if k not in OVERALL_KEYS]
@@ -754,7 +1093,7 @@ class GazdaAppGUI(ttk.Window):
             self.display_json_section()
 
         except Exception as e:
-            messagebox.showerror("Chyba spracovania", f"Nepodarilo sa načítať JSON súbor:\n{e}")
+            messagebox.showerror(tr("err_processing"), tr("msg_load_fail", e=e))
 
     def display_json_section(self, event=None):
         if self.current_json_data is None:
@@ -763,40 +1102,41 @@ class GazdaAppGUI(ttk.Window):
         selected = self.selected_section_var.get()
         self.file_text.delete("1.0", tk.END)
 
-        if selected == "-- Súhrn --" or not selected:
+        idx = self.json_section_combo.current()
+        if idx <= 0 or not selected:
             data = self.current_json_data
             fname = os.path.basename(self.file_path_var.get())
             summary = []
-            summary.append("=== ŠTRUKTÚROVANÝ PREHĽAD SÚBORU ===")
-            summary.append(f"ID Testu: {data.get('id', 'N/A')}")
+            summary.append(tr("sum_title"))
+            summary.append(tr("sum_id", v=data.get('id', 'N/A')))
 
             raw_date = data.get('date') or data.get('cts') or 'N/A'
-            summary.append(f"Dátum / Čas: {clean_date_str(raw_date)}")
+            summary.append(tr("sum_date", v=clean_date_str(raw_date)))
 
             passed_val = data.get('passed')
             if passed_val is True or str(passed_val).lower() == "true":
-                p_str = "PASSED (Prešiel)"
+                p_str = tr("p_pass")
             elif passed_val is False or str(passed_val).lower() == "false":
-                p_str = "FAILED (Neprešiel)"
+                p_str = tr("p_fail")
             else:
-                p_str = "N/A (Neuvedené)"
-            summary.append(f"Výsledok testu: {p_str}")
+                p_str = tr("p_na")
+            summary.append(tr("sum_result", v=p_str))
 
             test_type = data.get('testType', {})
             if isinstance(test_type, dict):
-                summary.append(f"Typ Testu: {test_type.get('code', 'N/A')} - {test_type.get('name', 'N/A')}")
+                summary.append(tr("sum_type", v=f"{test_type.get('code', 'N/A')} - {test_type.get('name', 'N/A')}"))
             elif isinstance(test_type, str) and test_type:
-                summary.append(f"Typ Testu: {test_type}")
+                summary.append(tr("sum_type", v=test_type))
             else:
                 found_tt = "N/A"
                 for known in ["HVSTABILITY", "MODULE_IV_AMAC", "ATLAS18_RECOVERY", "MODULE_IV_PS_V1", "MODULE_IV_PS_BONDED"]:
                     if known in fname:
                         found_tt = known
                         break
-                summary.append(f"Typ Testu: {found_tt}")
+                summary.append(tr("sum_type", v=found_tt))
 
             sn = extract_serial_number(data, fname)
-            summary.append(f"Sériové číslo (SN): {sn}")
+            summary.append(tr("sum_sn", v=sn))
 
             hv_data = extract_hv_stability_data(data) if is_hv_stability_record(data, fname) else None
             if hv_data:
@@ -827,54 +1167,52 @@ class GazdaAppGUI(ttk.Window):
                             duration_val = item.get("value")
 
                 if method_val:
-                    summary.append(f"Recovery Metóda: {method_val}")
+                    summary.append(tr("sum_method", v=method_val))
                 if duration_val is not None:
-                    summary.append(f"Trvanie testu (Duration): {duration_val}")
+                    summary.append(tr("sum_duration", v=duration_val))
 
-            summary.append("\n--- Dostupné sekcie / triedy v súbore ---")
-            for option in self.json_section_combo['values']:
-                if not option.startswith("--"):
-                    summary.append(f"• {option}")
+            summary.append(tr("sum_sections"))
+            for option in list(self.json_section_combo['values'])[2:]:
+                summary.append(f"• {option}")
 
             self.file_text.insert(tk.END, "\n".join(summary))
 
-        elif selected == "Overall":
+        elif idx == 2:
             overall_data = {
                 k: self.current_json_data[k]
                 for k in OVERALL_KEYS
                 if k in self.current_json_data
             }
-            self.file_text.insert(tk.END, "=== VŠEOBECNÉ INFORMÁCIE (Overall) ===\n\n")
+            self.file_text.insert(tk.END, tr("hdr_overall"))
             formatted_overall = json.dumps(overall_data, indent=4, ensure_ascii=False)
             self.file_text.insert(tk.END, formatted_overall)
 
-        elif selected == "-- Celý JSON --":
+        elif idx == 1:
             formatted_json = json.dumps(self.current_json_data, indent=4, ensure_ascii=False)
             self.file_text.insert(tk.END, formatted_json)
 
         else:
             section_data = self.current_json_data.get(selected)
-            self.file_text.insert(tk.END, f"=== TRIEDA / SEKCIA: {selected} ===\n\n")
+            self.file_text.insert(tk.END, tr("hdr_section", v=selected))
             formatted_section = json.dumps(section_data, indent=4, ensure_ascii=False)
             self.file_text.insert(tk.END, formatted_section)
 
     def create_graph_from_results(self):
         if not self.current_json_data:
-            messagebox.showwarning("Upozornenie", "Najprv načítajte JSON súbor.")
+            messagebox.showwarning(tr("warn_title"), tr("msg_graph_load_first"))
             return
 
         results = self.current_json_data.get("results")
         if not results:
-            messagebox.showwarning("Upozornenie", "V načítanom súbore sa nenachádza sekcia 'results'.")
+            messagebox.showwarning(tr("warn_title"), tr("msg_no_results"))
             return
 
         try:
             import matplotlib.pyplot as plt
         except ImportError:
             messagebox.showerror(
-                "Chyba knižnice",
-                "Na vykreslenie grafu je potrebná knižnica 'matplotlib'.\n"
-                "Nainštalujte ju v termináli pomocou: pip install matplotlib"
+                tr("err_library"),
+                tr("msg_matplotlib")
             )
             return
 
@@ -889,8 +1227,8 @@ class GazdaAppGUI(ttk.Window):
 
             if not show_curr and not show_rms:
                 messagebox.showwarning(
-                    "Upozornenie",
-                    "Zvoľte aspoň jednu krivku na vykreslenie (CURRENT alebo CURRENT_RMS)."
+                    tr("warn_title"),
+                    tr("msg_pick_curve")
                 )
                 return
 
@@ -944,8 +1282,8 @@ class GazdaAppGUI(ttk.Window):
                 if not plotted_any:
                     plt.close(fig)
                     messagebox.showwarning(
-                        "Chyba dát",
-                        "Zvolená veličina (CURRENT / CURRENT_RMS) sa v tomto súbore nenachádza."
+                        tr("err_data"),
+                        tr("msg_no_quantity")
                     )
                     return
 
@@ -1005,7 +1343,7 @@ class GazdaAppGUI(ttk.Window):
                 markersize=3,
                 linestyle='-' if connect_pts else 'None',
                 color=line_color,
-                label='I-V Charakteristika'
+                label=tr("plot_iv_curve")
             )
 
             if vbd_val is not None and isinstance(vbd_val, (int, float)) and abs(vbd_val) < 1e6:
@@ -1023,7 +1361,7 @@ class GazdaAppGUI(ttk.Window):
                 ax.text(0.04, 0.92, info_text, transform=ax.transAxes, fontsize=10, fontweight='bold', color=text_color,
                         verticalalignment='top', bbox=props)
 
-            ax.set_title("Volt-Ampérová charakteristika (I-V)", fontsize=13, fontweight='bold', pad=12)
+            ax.set_title(tr("plot_iv_title"), fontsize=13, fontweight='bold', pad=12)
             ax.set_xlabel(xlabel, fontsize=10)
             ax.set_ylabel(ylabel, fontsize=10)
             ax.grid(True, linestyle='--', alpha=grid_alpha)
@@ -1033,58 +1371,60 @@ class GazdaAppGUI(ttk.Window):
             plt.show()
         else:
             messagebox.showerror(
-                "Chyba dát",
-                "V sekcii 'results' sa nenájdu platné dáta pre graf (I-V ani HV stability)."
+                tr("err_data"),
+                tr("msg_no_valid_plot")
             )
 
     def setup_folder_tab(self):
-        top_frame = ttk.LabelFrame(self.tab_folder, text=" Nastavenie priečinka ", padding=8)
+        top_frame = ttk.LabelFrame(self.tab_folder, text=tr("folder_frame"), padding=8)
         top_frame.pack(fill="x", padx=10, pady=5)
 
-        ttk.Label(top_frame, text="Priečinok:").grid(row=0, column=0, sticky="w", padx=5, pady=2)
+        ttk.Label(top_frame, text=tr("folder_label")).grid(row=0, column=0, sticky="w", padx=5, pady=2)
 
         self.folder_path_var = tk.StringVar(value=DEFAULT_DATA_FOLDER)
         folder_entry = ttk.Entry(top_frame, textvariable=self.folder_path_var)
         folder_entry.grid(row=0, column=1, sticky="ew", padx=5, pady=2)
 
-        browse_folder_btn = ttk.Button(top_frame, text="Prehliadať...", command=self.browse_folder)
+        browse_folder_btn = ttk.Button(top_frame, text=tr("browse"), command=self.browse_folder)
         browse_folder_btn.grid(row=0, column=2, padx=5, pady=2)
 
-        scan_btn = ttk.Button(top_frame, text="Načítať znova", command=self.scan_folder_json_files, bootstyle="primary")
+        scan_btn = ttk.Button(top_frame, text=tr("scan_btn"), command=self.scan_folder_json_files, bootstyle="primary")
         scan_btn.grid(row=0, column=3, padx=5, pady=2)
 
-        expand_btn = ttk.Button(top_frame, text="+ Rozbaliť všetko", command=self.expand_all_nodes, bootstyle="outline-secondary")
+        expand_btn = ttk.Button(top_frame, text=tr("expand_all"), command=self.expand_all_nodes, bootstyle="outline-secondary")
         expand_btn.grid(row=0, column=4, padx=3, pady=2)
 
-        collapse_btn = ttk.Button(top_frame, text="− Zbaliť všetko", command=self.collapse_all_nodes, bootstyle="outline-secondary")
+        collapse_btn = ttk.Button(top_frame, text=tr("collapse_all"), command=self.collapse_all_nodes, bootstyle="outline-secondary")
         collapse_btn.grid(row=0, column=5, padx=3, pady=2)
 
         top_frame.columnconfigure(1, weight=1)
 
-        filter_frame = ttk.LabelFrame(self.tab_folder, text=" Vyhľadávanie, Filtrovanie & Zoraďovanie ", padding=8)
+        filter_frame = ttk.LabelFrame(self.tab_folder, text=tr("filter_frame"), padding=8)
         filter_frame.pack(fill="x", padx=10, pady=5)
 
-        ttk.Label(filter_frame, text="Vyhľadať:").grid(row=0, column=0, sticky="w", padx=(5, 2), pady=2)
+        ttk.Label(filter_frame, text=tr("flt_search")).grid(row=0, column=0, sticky="w", padx=(5, 2), pady=2)
         self.search_var = tk.StringVar()
         self.search_var.trace_add("write", lambda *args: self.refresh_tree_display())
         search_entry = ttk.Entry(filter_frame, textvariable=self.search_var, width=16)
         search_entry.grid(row=0, column=1, sticky="ew", padx=(0, 10), pady=2)
 
-        ttk.Label(filter_frame, text="Stav:").grid(row=0, column=2, sticky="w", padx=(0, 2), pady=2)
-        self.status_filter_var = tk.StringVar(value="Všetky moduly")
+        ttk.Label(filter_frame, text=tr("flt_status")).grid(row=0, column=2, sticky="w", padx=(0, 2), pady=2)
+        self.status_filter_var = tk.StringVar()
         status_combo = ttk.Combobox(
             filter_frame,
             textvariable=self.status_filter_var,
-            values=["Všetky moduly", "Iba prešlé (ALL PASSED)", "Iba zlyhané (FAILED)"],
+            values=[tr(k) for k in STATUS_KEYS],
             state="readonly",
             width=18
         )
         status_combo.grid(row=0, column=3, sticky="ew", padx=(0, 10), pady=2)
+        status_combo.current(0)
+        self.status_combo = status_combo
         status_combo.bind("<<ComboboxSelected>>", lambda e: self.refresh_tree_display())
 
         ttk.Checkbutton(
             filter_frame,
-            text="Len 'Module Recovery'",
+            text=tr("only_recovery"),
             variable=self.filter_recovery_var,
             command=self.refresh_tree_display,
             bootstyle="square-toggle"
@@ -1092,63 +1432,70 @@ class GazdaAppGUI(ttk.Window):
 
         ttk.Checkbutton(
             filter_frame,
-            text="Len 'HvStability'",
+            text=tr("only_hv"),
             variable=self.filter_hvstability_var,
             command=self.refresh_tree_display,
             bootstyle="square-toggle"
         ).grid(row=0, column=5, sticky="w", padx=(0, 15), pady=2)
 
-        ttk.Label(filter_frame, text="Zoradiť:").grid(row=0, column=6, sticky="w", padx=(0, 2), pady=2)
-        self.sort_by_var = tk.StringVar(value="Dátumu / Času")
+        ttk.Label(filter_frame, text=tr("sort_label")).grid(row=0, column=6, sticky="w", padx=(0, 2), pady=2)
+        self.sort_by_var = tk.StringVar()
         sort_combo = ttk.Combobox(
             filter_frame,
             textvariable=self.sort_by_var,
-            values=["Sériového čísla (SN)", "Dátumu / Času", "Typu testu", "Názvu súboru"],
+            values=[tr(k) for k in SORT_KEYS],
             state="readonly",
             width=16
         )
         sort_combo.grid(row=0, column=7, sticky="ew", padx=(0, 5), pady=2)
+        sort_combo.current(1)
+        self.sort_combo = sort_combo
         sort_combo.bind("<<ComboboxSelected>>", lambda e: self.refresh_tree_display())
 
-        self.sort_order_var = tk.StringVar(value="Zostupne (Z-A)")
+        self.sort_order_var = tk.StringVar()
         order_combo = ttk.Combobox(
             filter_frame,
             textvariable=self.sort_order_var,
-            values=["Vzostupne (A-Z)", "Zostupne (Z-A)"],
+            values=[tr(k) for k in ORDER_KEYS],
             state="readonly",
             width=14
         )
         order_combo.grid(row=0, column=8, sticky="ew", padx=(0, 5), pady=2)
+        order_combo.current(1)
+        self.order_combo = order_combo
         order_combo.bind("<<ComboboxSelected>>", lambda e: self.refresh_tree_display())
 
         filter_frame.columnconfigure(1, weight=1)
         filter_frame.columnconfigure(3, weight=1)
 
-        graph_options_frame = ttk.LabelFrame(self.tab_folder, text=" Hromadný graf: Výber & Legendy ", padding=8)
+        graph_options_frame = ttk.LabelFrame(self.tab_folder, text=tr("graph_frame"), padding=8)
         graph_options_frame.pack(fill="x", padx=10, pady=5)
 
-        ttk.Button(graph_options_frame, text="Označiť všetko", command=self.select_all_visible_items, bootstyle="outline-info").pack(side="left", padx=4)
-        ttk.Button(graph_options_frame, text="Odoznačiť všetko", command=self.deselect_all_items, bootstyle="outline-secondary").pack(side="left", padx=4)
+        ttk.Button(graph_options_frame, text=tr("sel_all"), command=self.select_all_visible_items, bootstyle="outline-info").pack(side="left", padx=4)
+        ttk.Button(graph_options_frame, text=tr("desel_all"), command=self.deselect_all_items, bootstyle="outline-secondary").pack(side="left", padx=4)
 
-        #ttk.Separator(graph_options_frame, orient="vertical").pack(side="left", fill="y", padx=8)
+        # Prepínače popisov grafu (SN / Dátum / Stav / VBD) - zapínajú sa v záložke Nastavenia
+        self.graph_sep_main = ttk.Separator(graph_options_frame, orient="vertical")
+        self.graph_sep_main.pack(side="left", fill="y", padx=8)
 
-        #ttk.Checkbutton(graph_options_frame, text="SN", variable=self.plot_show_module_var, bootstyle="square-toggle").pack(side="left", padx=4)
-        #ttk.Checkbutton(graph_options_frame, text="Dátum", variable=self.plot_show_date_var, bootstyle="square-toggle").pack(side="left", padx=4)
-        #ttk.Checkbutton(graph_options_frame, text="Stav", variable=self.plot_show_status_var, bootstyle="square-toggle").pack(side="left", padx=4)
-        #ttk.Checkbutton(graph_options_frame, text="VBD", variable=self.plot_show_vbd_var, bootstyle="square-toggle").pack(side="left", padx=4)
-
-        ttk.Separator(graph_options_frame, orient="vertical").pack(side="left", fill="y", padx=8)
+        self.label_opts_frame = ttk.Frame(graph_options_frame)
+        ttk.Separator(self.label_opts_frame, orient="vertical").pack(side="left", fill="y", padx=8)
+        ttk.Checkbutton(self.label_opts_frame, text=tr("lbl_sn"), variable=self.plot_show_module_var, bootstyle="square-toggle").pack(side="left", padx=4)
+        ttk.Checkbutton(self.label_opts_frame, text=tr("lbl_date"), variable=self.plot_show_date_var, bootstyle="square-toggle").pack(side="left", padx=4)
+        ttk.Checkbutton(self.label_opts_frame, text=tr("lbl_status"), variable=self.plot_show_status_var, bootstyle="square-toggle").pack(side="left", padx=4)
+        ttk.Checkbutton(self.label_opts_frame, text=tr("lbl_vbd"), variable=self.plot_show_vbd_var, bootstyle="square-toggle").pack(side="left", padx=4)
+        self.apply_label_options_visibility()
 
         ttk.Checkbutton(graph_options_frame, text="CURRENT", variable=self.plot_hv_current_var, bootstyle="square-toggle").pack(side="left", padx=4)
         ttk.Checkbutton(graph_options_frame, text="CURRENT_RMS", variable=self.plot_hv_rms_var, bootstyle="square-toggle").pack(side="left", padx=4)
         
         ttk.Separator(graph_options_frame, orient="vertical").pack(side="left", fill="y", padx=8)
 
-        ttk.Checkbutton(graph_options_frame, text="Spojiť body", variable=self.plot_connect_points_var, bootstyle="square-toggle").pack(side="left", padx=4)
+        ttk.Checkbutton(graph_options_frame, text=tr("connect_pts"), variable=self.plot_connect_points_var, bootstyle="square-toggle").pack(side="left", padx=4)
 
         btn_plot_multiple = ttk.Button(
             graph_options_frame,
-            text="Vykresliť označené testy v grafe",
+            text=tr("plot_multi"),
             command=self.plot_selected_folder_results,
             bootstyle="success"
         )
@@ -1156,24 +1503,24 @@ class GazdaAppGUI(ttk.Window):
 
         self.stats_label = ttk.Label(
             self.tab_folder,
-            text="Načítavam...",
+            text=tr("loading"),
             font=(UI_FONT_FAMILY, 10, "bold"),
             padding=(5, 2)
         )
         self.stats_label.pack(fill="x", padx=10, pady=(2, 5))
 
-        table_frame = ttk.LabelFrame(self.tab_folder, text=" Zoznam testov ", padding=8)
+        table_frame = ttk.LabelFrame(self.tab_folder, text=tr("table_frame"), padding=8)
         table_frame.pack(fill="both", expand=True, padx=10, pady=(0, 10))
 
         columns = ("chk", "filename", "test_type", "date", "passed")
         self.tree_folder = ttk.Treeview(table_frame, columns=columns, show="tree headings", selectmode="extended")
 
-        self.tree_folder.heading("#0", text=" Modul / SN", command=lambda: self.set_sort_column("Sériového čísla (SN)"))
-        self.tree_folder.heading("chk", text="Výber [x]", command=self.toggle_all_checkboxes)
-        self.tree_folder.heading("filename", text="Názov Súboru", command=lambda: self.set_sort_column("Názvu súboru"))
-        self.tree_folder.heading("test_type", text="Typ Testu", command=lambda: self.set_sort_column("Typu testu"))
-        self.tree_folder.heading("date", text="Dátum / Čas", command=lambda: self.set_sort_column("Dátumu / Času"))
-        self.tree_folder.heading("passed", text="Výsledok (Passed)")
+        self.tree_folder.heading("#0", text=tr("col_module"), command=lambda: self.set_sort_column("sn"))
+        self.tree_folder.heading("chk", text=tr("col_select"), command=self.toggle_all_checkboxes)
+        self.tree_folder.heading("filename", text=tr("col_file"), command=lambda: self.set_sort_column("filename"))
+        self.tree_folder.heading("test_type", text=tr("col_type"), command=lambda: self.set_sort_column("type"))
+        self.tree_folder.heading("date", text=tr("col_date"), command=lambda: self.set_sort_column("date"))
+        self.tree_folder.heading("passed", text=tr("col_passed"))
 
         self.tree_folder.column("#0", width=220, minwidth=180, stretch=True, anchor="w")
         self.tree_folder.column("chk", width=75, minwidth=60, stretch=False, anchor="center")
@@ -1196,7 +1543,7 @@ class GazdaAppGUI(ttk.Window):
         self.tree_folder.bind("<Button-2>", self.show_context_menu)
 
     def setup_functions_tab(self):
-        self.user_info_frame = ttk.LabelFrame(self.tab_functions, text=" Aktuálny používateľ ", padding=12)
+        self.user_info_frame = ttk.LabelFrame(self.tab_functions, text=tr("user_frame"), padding=12)
         self.user_info_frame.pack(fill="x", padx=10, pady=10)
 
         user_info_inner = ttk.Frame(self.user_info_frame)
@@ -1205,7 +1552,7 @@ class GazdaAppGUI(ttk.Window):
         self.lbl_logged_user = ttk.Label(user_info_inner, text="user: ", font=(UI_FONT_FAMILY, 11, "bold"))
         self.lbl_logged_user.pack(side="left", padx=5)
 
-        self.auth_frame = ttk.LabelFrame(self.tab_functions, text=" Autentifikácia & Načítanie funkcií ", padding=15)
+        self.auth_frame = ttk.LabelFrame(self.tab_functions, text=tr("auth_frame"), padding=15)
         self.auth_frame.pack(fill="x", padx=10, pady=10)
 
         ttk.Label(self.auth_frame, text="Access Code 1:").grid(row=0, column=0, sticky="w", padx=5, pady=8)
@@ -1223,34 +1570,34 @@ class GazdaAppGUI(ttk.Window):
         self.show_codes_var = tk.BooleanVar(value=False)
         show_checkbox = ttk.Checkbutton(
             self.auth_frame,
-            text="Zobraziť access kódy",
+            text=tr("show_codes"),
             variable=self.show_codes_var,
             command=self.toggle_show_codes,
             bootstyle="square-toggle"
         )
         show_checkbox.grid(row=2, column=1, sticky="w", padx=5, pady=5)
 
-        btn_login = ttk.Button(self.auth_frame, text="Overiť & Načítať funkcie.py", command=self.on_login_and_load_functions, bootstyle="primary")
+        btn_login = ttk.Button(self.auth_frame, text=tr("login_btn"), command=self.on_login_and_load_functions, bootstyle="primary")
         btn_login.grid(row=3, column=1, sticky="w", padx=5, pady=12)
 
         self.auth_frame.columnconfigure(1, weight=1)
 
-        exec_frame = ttk.LabelFrame(self.tab_functions, text=" Dostupné funkcie z funkcie.py ", padding=15)
+        exec_frame = ttk.LabelFrame(self.tab_functions, text=tr("avail_frame"), padding=15)
         exec_frame.pack(fill="both", expand=True, padx=10, pady=(0, 10))
 
-        ttk.Label(exec_frame, text="Vyber funkciu:").grid(row=0, column=0, sticky="w", padx=5, pady=5)
+        ttk.Label(exec_frame, text=tr("sel_fn")).grid(row=0, column=0, sticky="w", padx=5, pady=5)
         self.selected_fn_var = tk.StringVar()
         self.fn_combo = ttk.Combobox(exec_frame, textvariable=self.selected_fn_var, state="readonly", width=40)
         self.fn_combo.grid(row=0, column=1, columnspan=2, sticky="ew", padx=5, pady=5)
         self.fn_combo.bind("<<ComboboxSelected>>", self.display_function_description)
 
-        ttk.Label(exec_frame, text="Argumenty (oddelené čiarkou):").grid(row=1, column=0, sticky="w", padx=5, pady=5)
+        ttk.Label(exec_frame, text=tr("fn_args")).grid(row=1, column=0, sticky="w", padx=5, pady=5)
         self.fn_args_var = tk.StringVar(value="args")
         fn_args_entry = ttk.Entry(exec_frame, textvariable=self.fn_args_var, width=40)
         fn_args_entry.grid(row=1, column=1, columnspan=2, sticky="ew", padx=5, pady=5)
-        ttk.Label(exec_frame, text="Napr.: args (k dispozícii sú: client, args, verbose, bad_connection, w_data)", font=(UI_FONT_FAMILY, 8, "italic")).grid(row=2, column=1, columnspan=2, sticky="w", padx=5, pady=0)
+        ttk.Label(exec_frame, text=tr("fn_args_hint"), font=(UI_FONT_FAMILY, 8, "italic")).grid(row=2, column=1, columnspan=2, sticky="w", padx=5, pady=0)
 
-        ttk.Label(exec_frame, text="Popis funkcie:").grid(row=3, column=0, sticky="nw", padx=5, pady=5)
+        ttk.Label(exec_frame, text=tr("fn_desc_label")).grid(row=3, column=0, sticky="nw", padx=5, pady=5)
 
         desc_container = ttk.Frame(exec_frame)
         desc_container.grid(row=3, column=1, columnspan=2, sticky="nsew", padx=5, pady=5)
@@ -1266,7 +1613,7 @@ class GazdaAppGUI(ttk.Window):
         status_box = ttk.Frame(exec_frame)
         status_box.grid(row=4, column=1, columnspan=2, sticky="ew", padx=5, pady=5)
 
-        self.fn_status_label = ttk.Label(status_box, text="Stav: Pripravené", font=(UI_FONT_FAMILY, 9, "bold"))
+        self.fn_status_label = ttk.Label(status_box, text=tr("fn_ready"), font=(UI_FONT_FAMILY, 9, "bold"))
         self.fn_status_label.pack(side="left", padx=(0, 15))
 
         self.fn_progress = ttk.Progressbar(status_box, mode='indeterminate', length=220, bootstyle="success-striped")
@@ -1275,7 +1622,7 @@ class GazdaAppGUI(ttk.Window):
         btn_box = ttk.Frame(exec_frame)
         btn_box.grid(row=5, column=1, columnspan=2, sticky="w", padx=5, pady=10)
 
-        self.btn_exec = ttk.Button(btn_box, text="Spustiť zvolenú funkciu", command=self.execute_selected_function, bootstyle="success")
+        self.btn_exec = ttk.Button(btn_box, text=tr("fn_exec"), command=self.execute_selected_function, bootstyle="success")
         self.btn_exec.pack(side="left", padx=(0, 10))
 
         exec_frame.columnconfigure(1, weight=1)
@@ -1291,7 +1638,7 @@ class GazdaAppGUI(ttk.Window):
         code2 = self.access_code2_var.get().strip()
 
         if not code1 or not code2:
-            messagebox.showwarning("Upozornenie", "Zadajte oba Access kódy.")
+            messagebox.showwarning(tr("warn_title"), tr("msg_codes"))
             return
 
         try:
@@ -1300,7 +1647,7 @@ class GazdaAppGUI(ttk.Window):
             fn_module = load_external_module("funkcie")
 
             if fn_module is None:
-                messagebox.showerror("Chyba", "Súbor 'funkcie.py' nebol nájdený v priečinku aplikácie!")
+                messagebox.showerror(tr("err_title"), tr("msg_fn_file_missing"))
                 return
 
             try:
@@ -1340,10 +1687,10 @@ class GazdaAppGUI(ttk.Window):
                 self.fn_combo.current(0)
                 self.display_function_description()
 
-            messagebox.showinfo("Úspech", "Autentifikácia prebehla úspešne a funkcie boli načítané!")
+            messagebox.showinfo(tr("ok_title"), tr("msg_auth_ok"))
 
         except Exception as e:
-            messagebox.showerror("Chyba", f"Autentifikácia alebo načítanie zlyhalo:\n{e}")
+            messagebox.showerror(tr("err_title"), tr("auth_fail", e=e))
 
     def display_function_description(self, event=None):
         fn_name = self.selected_fn_var.get()
@@ -1351,17 +1698,17 @@ class GazdaAppGUI(ttk.Window):
             return
 
         fn_obj = self.loaded_functions[fn_name]
-        doc = inspect.getdoc(fn_obj) or "Bez popisu (docstring)."
+        doc = inspect.getdoc(fn_obj) or tr("no_doc_fn")
 
         self.fn_desc_text.config(state="normal")
         self.fn_desc_text.delete("1.0", tk.END)
-        self.fn_desc_text.insert(tk.END, f"Funkcia: {fn_name}\n\nPopis:\n{doc}")
+        self.fn_desc_text.insert(tk.END, tr("fn_desc_fmt", fn=fn_name, doc=doc))
         self.fn_desc_text.config(state="disabled")
 
     def execute_selected_function(self):
         fn_name = self.selected_fn_var.get()
         if not fn_name or fn_name not in self.loaded_functions:
-            messagebox.showwarning("Upozornenie", "Zvoľte platnú funkciu zo zoznamu.")
+            messagebox.showwarning(tr("warn_title"), tr("msg_pick_fn"))
             return
 
         if fn_module is not None:
@@ -1370,7 +1717,7 @@ class GazdaAppGUI(ttk.Window):
             setattr(fn_module, "w_data", self.w_data)
 
         self.btn_exec.config(state="disabled")
-        self.fn_status_label.config(text="Stav: Funkcia prebieha...", bootstyle="warning")
+        self.fn_status_label.config(text=tr("fn_running"), bootstyle="warning")
         self.fn_progress.start(10)
 
         fn_obj = self.loaded_functions[fn_name]
@@ -1409,33 +1756,33 @@ class GazdaAppGUI(ttk.Window):
     def on_function_success(self, fn_name, result):
         self.fn_progress.stop()
         self.btn_exec.config(state="normal")
-        self.fn_status_label.config(text="Stav: Hotovo", bootstyle="success")
-        messagebox.showinfo("Výsledok", f"Funkcia '{fn_name}' úspešne prebehla.\nVýsledok: {result}")
+        self.fn_status_label.config(text=tr("fn_done"), bootstyle="success")
+        messagebox.showinfo(tr("result_title"), tr("fn_success_msg", fn=fn_name, r=result))
 
     def on_function_error(self, fn_name, error):
         self.fn_progress.stop()
         self.btn_exec.config(state="normal")
-        self.fn_status_label.config(text="Stav: Chyba", bootstyle="danger")
-        messagebox.showerror("Chyba", f"Chyba pri vykonávaní funkcie '{fn_name}':\n{error}")
+        self.fn_status_label.config(text=tr("fn_error"), bootstyle="danger")
+        messagebox.showerror(tr("err_title"), tr("err_fn_exec", fn=fn_name, e=error))
 
     def setup_class_tab(self):
-        main_frame = ttk.LabelFrame(self.tab_class, text=" Inšpekcia tried v modulegazda ", padding=10)
+        main_frame = ttk.LabelFrame(self.tab_class, text=tr("class_frame"), padding=10)
         main_frame.pack(fill="both", expand=True, padx=10, pady=10)
 
         top_frame = ttk.Frame(main_frame)
         top_frame.pack(fill="x", pady=(0, 10))
 
-        ttk.Label(top_frame, text="Vyber triedu (Class):", anchor="w").pack(side="left", padx=(0, 5))
+        ttk.Label(top_frame, text=tr("sel_class"), anchor="w").pack(side="left", padx=(0, 5))
 
         self.selected_class_var = tk.StringVar()
         self.class_combo = ttk.Combobox(top_frame, textvariable=self.selected_class_var, state="readonly", width=30)
         self.class_combo.pack(side="left", padx=5)
         self.class_combo.bind("<<ComboboxSelected>>", self.display_class_info)
 
-        reload_btn = ttk.Button(top_frame, text="Obnoviť", command=self.load_classes)
+        reload_btn = ttk.Button(top_frame, text=tr("reload"), command=self.load_classes)
         reload_btn.pack(side="left", padx=5)
 
-        ttk.Label(main_frame, text="Detail vybranej class:", anchor="w").pack(fill="x", pady=(5, 2))
+        ttk.Label(main_frame, text=tr("class_detail"), anchor="w").pack(fill="x", pady=(5, 2))
 
         text_container = ttk.Frame(main_frame)
         text_container.pack(fill="both", expand=True)
@@ -1457,8 +1804,7 @@ class GazdaAppGUI(ttk.Window):
             self.class_info_text.delete("1.0", tk.END)
             self.class_info_text.insert(
                 tk.END,
-                "ERROR: Modul 'modulegazda' nebol nájdený!\n"
-                "Uistite sa, že súbor 'modulegazda.py' je v rovnakom priečinku ako tento skript."
+                tr("cls_module_missing")
             )
             return
 
@@ -1474,7 +1820,7 @@ class GazdaAppGUI(ttk.Window):
             self.display_class_info()
         else:
             self.class_info_text.delete("1.0", tk.END)
-            self.class_info_text.insert(tk.END, "V module 'modulegazda' sa nenachádzajú žiadne triedy.")
+            self.class_info_text.insert(tk.END, tr("cls_none"))
 
     def display_class_info(self, event=None):
         class_name = self.selected_class_var.get()
@@ -1483,27 +1829,27 @@ class GazdaAppGUI(ttk.Window):
 
         cls_obj = self.classes_dict[class_name]
 
-        docstring = inspect.getdoc(cls_obj) or "Bez dokumentácie (docstring)."
+        docstring = inspect.getdoc(cls_obj) or tr("cls_no_doc")
         bases = [b.__name__ for b in cls_obj.__bases__]
         methods = [name for name, func in inspect.getmembers(cls_obj, predicate=inspect.isroutine)]
         attributes = [name for name in cls_obj.__dict__.keys() if not name.startswith('__')]
 
         output = [
-            f"=== TRIEDA: {class_name} ===",
-            f"Dedičnosť od: {', '.join(bases)}",
-            f"\n--- Dokumentácia ---",
+            tr("cls_header", n=class_name),
+            tr("cls_inherits", v=', '.join(bases)),
+            tr("cls_doc_hdr"),
             f"{docstring}",
-            f"\n--- Metódy ({len(methods)}) ---",
-            ", ".join(methods) if methods else "Žiadne metódy.",
-            f"\n--- Atribúty / Polia ({len(attributes)}) ---",
-            ", ".join(attributes) if attributes else "Žiadne špeciálne atribúty."
+            tr("cls_methods_hdr", n=len(methods)),
+            ", ".join(methods) if methods else tr("cls_no_methods"),
+            tr("cls_attrs_hdr", n=len(attributes)),
+            ", ".join(attributes) if attributes else tr("cls_no_attrs")
         ]
 
         self.class_info_text.delete("1.0", tk.END)
         self.class_info_text.insert(tk.END, "\n".join(output))
 
     def setup_about_tab(self):
-        main_frame = ttk.LabelFrame(self.tab_about, text=" O aplikácii & Prehľad ovládania ", padding=10)
+        main_frame = ttk.LabelFrame(self.tab_about, text=tr("about_frame"), padding=10)
         main_frame.pack(fill="both", expand=True, padx=10, pady=10)
 
         text_container = ttk.Frame(main_frame)
@@ -1516,45 +1862,163 @@ class GazdaAppGUI(ttk.Window):
         scrollbar.pack(side="right", fill="y")
         self.about_text.config(yscrollcommand=scrollbar.set)
 
-        about_content = """=== 1. JSON INSPECTOR ===
-• Načítanie súboru: Možnosť zadať cestu ručne alebo vybrať JSON súbor cez tlačidlo „Prehliadať...“.
-• Výber sekcie/triedy: Zobrazenie konkrétnych častí JSON súboru (Súhrn, Overall, Celý JSON alebo špecifické triedy).
-• Vizuálny stav testu: Farebné označenie, či test prešiel (PASSED) alebo zlyhal (FAILED).
-• Vyhľadávanie (Ctrl+F): Pokročilé vyhľadávanie reťazcov v texte JSON súboru s podsvietením zhôd.
-• Vykreslenie grafu: Generovanie I-V charakteristiky alebo priebehu HV stability (CURRENT / CURRENT_RMS, spájanie bodov).
+        self.fill_about_text()
 
-=== 2. HROMADNÁ KONTROLA ===
-• Skenovanie priečinka: Automatické načítanie všetkých JSON súborov zo zadaného adresára zoskupených podľa sériového čísla (SN) modulu.
-• Filtrovanie a vyhľadávanie:
-  - Vyhľadávacie pole pre filtrovanie podľa SN, názvu súboru alebo typu testu.
-  - Stavové filtre (Všetky moduly, Iba prešlé, Iba zlyhané).
-  - Filtre „Len 'Module Recovery'“ a „Len 'HvStability'“.
-• Zoraďovanie (s formátom dátumu dd/mm/yyyy a predvoleným zoradením zostupne) a zaškrtávanie pre hromadné vykresľovanie testov.
-
-=== 3. FUNKCIE ===
-• Autentifikácia pomocou Access Code 1 & Access Code 2.
-• Dynamické načítanie funkcií zo súboru funkcie.py.
-
-=== 4. CLASS INSPECTOR ===
-• Inšpekcia tried v module modulegazda.
-
-=== 5. ABOUT ===
-• Informácie o aplikácii, prepínanie tmavého a svetlého režimu.
-"""
-        self.about_text.insert(tk.END, about_content)
+    # ------------------------------------------------------------------ Nastavenia & jazyk
+    def fill_about_text(self):
+        self.about_text.config(state="normal")
+        self.about_text.delete("1.0", tk.END)
+        self.about_text.insert(tk.END, tr("about_text"))
         self.about_text.config(state="disabled")
 
-    def set_sort_column(self, col_name):
-        if self.sort_by_var.get() == col_name:
-            current_order = self.sort_order_var.get()
-            self.sort_order_var.set("Zostupne (Z-A)" if "Vzostupne" in current_order else "Vzostupne (A-Z)")
+    def setup_settings_tab(self):
+        lang_frame = ttk.LabelFrame(self.tab_settings, text=tr("set_lang_frame"), padding=15)
+        lang_frame.pack(fill="x", padx=10, pady=10)
+
+        ttk.Label(lang_frame, text=tr("set_lang_label")).grid(row=0, column=0, sticky="w", padx=5, pady=5)
+        self.lang_var = tk.StringVar(value=LANG_NAMES[LANG])
+        self.lang_combo = ttk.Combobox(
+            lang_frame,
+            textvariable=self.lang_var,
+            values=[LANG_NAMES[c] for c in LANG_CODES],
+            state="readonly",
+            width=20
+        )
+        self.lang_combo.grid(row=0, column=1, sticky="w", padx=5, pady=5)
+        self.lang_combo.bind("<<ComboboxSelected>>", self.on_language_selected)
+
+        graph_frame = ttk.LabelFrame(self.tab_settings, text=tr("set_graph_frame"), padding=15)
+        graph_frame.pack(fill="x", padx=10, pady=10)
+
+        ttk.Checkbutton(
+            graph_frame,
+            text=tr("set_label_opts"),
+            variable=self.show_label_options_var,
+            command=self.on_label_options_toggled,
+            bootstyle="square-toggle"
+        ).pack(anchor="w", padx=5, pady=5)
+
+        ttk.Label(
+            graph_frame,
+            text=tr("set_label_hint"),
+            font=(UI_FONT_FAMILY, 8, "italic"),
+            wraplength=900,
+            justify="left"
+        ).pack(anchor="w", padx=5, pady=(0, 5))
+
+    def on_language_selected(self, event=None):
+        idx = self.lang_combo.current()
+        self.set_language(LANG_CODES[idx] if 0 <= idx < len(LANG_CODES) else "sk")
+
+    def set_language(self, code):
+        global LANG
+        if code == LANG:
+            return
+        LANG = code
+        SETTINGS["language"] = code
+        save_settings(SETTINGS)
+        self.retranslate_ui()
+
+    def on_label_options_toggled(self):
+        SETTINGS["show_label_options"] = bool(self.show_label_options_var.get())
+        save_settings(SETTINGS)
+        self.apply_label_options_visibility()
+
+    def apply_label_options_visibility(self):
+        if self.show_label_options_var.get():
+            self.label_opts_frame.pack(side="left", fill="y", before=self.graph_sep_main)
         else:
-            self.sort_by_var.set(col_name)
-            self.sort_order_var.set("Vzostupne (A-Z)")
+            self.label_opts_frame.pack_forget()
+
+    def get_status_code(self):
+        i = self.status_combo.current()
+        return STATUS_CODES[i] if 0 <= i < len(STATUS_CODES) else "all"
+
+    def get_sort_code(self):
+        i = self.sort_combo.current()
+        return SORT_CODES[i] if 0 <= i < len(SORT_CODES) else "date"
+
+    def get_order_code(self):
+        i = self.order_combo.current()
+        return ORDER_CODES[i] if 0 <= i < len(ORDER_CODES) else "desc"
+
+    def set_sort_column(self, col_code):
+        if self.get_sort_code() == col_code:
+            self.order_combo.current(1 if self.get_order_code() == "asc" else 0)
+        else:
+            self.sort_combo.current(SORT_CODES.index(col_code))
+            self.order_combo.current(0)
         self.refresh_tree_display()
 
+    def rebuild_section_options(self):
+        if self.current_json_data is None:
+            return
+        idx = max(self.json_section_combo.current(), 0)
+        options = [tr("sec_summary"), tr("sec_full"), "Overall"]
+        if isinstance(self.current_json_data, dict):
+            options.extend(k for k in self.current_json_data.keys() if k not in OVERALL_KEYS)
+        self.json_section_combo['values'] = options
+        self.json_section_combo.current(min(idx, len(options) - 1))
+
+    def _retranslate_widget_tree(self, parent):
+        for w in parent.winfo_children():
+            try:
+                key = REV.get(str(w.cget("text")))
+            except Exception:
+                key = None
+            if key:
+                try:
+                    w.configure(text=tr(key))
+                except Exception:
+                    pass
+            self._retranslate_widget_tree(w)
+
+    def retranslate_ui(self):
+        """Prepne všetky texty v aplikácii na aktuálny jazyk (LANG)."""
+        # statické widgety (labely, tlačidlá, rámy, checkbuttony...)
+        self._retranslate_widget_tree(self)
+
+        # záložky
+        for tab_id in self.notebook.tabs():
+            key = REV.get(self.notebook.tab(tab_id, "text"))
+            if key:
+                self.notebook.tab(tab_id, text=tr(key))
+
+        # kontextové menu
+        for i, key in enumerate(("ctx_sn", "ctx_name", "ctx_path")):
+            self.context_menu.entryconfigure(i, label=tr(key))
+
+        # rozbaľovacie zoznamy s internými kódmi (výber sa zachová)
+        for combo, keys in ((self.status_combo, STATUS_KEYS),
+                            (self.sort_combo, SORT_KEYS),
+                            (self.order_combo, ORDER_KEYS)):
+            idx = max(combo.current(), 0)
+            combo.configure(values=[tr(k) for k in keys])
+            combo.current(idx)
+
+        # hlavičky tabuľky
+        headings = {"#0": "col_module", "chk": "col_select", "filename": "col_file",
+                    "test_type": "col_type", "date": "col_date", "passed": "col_passed"}
+        for col, key in headings.items():
+            self.tree_folder.heading(col, text=tr(key))
+
+        # dynamický obsah
+        self.fill_about_text()
+        self.update_test_status()
+        self.rebuild_section_options()
+        self.display_json_section()
+
+        idx = self.class_combo.current()
+        self.load_classes()
+        if 0 < idx < len(self.class_combo['values']):
+            self.class_combo.current(idx)
+            self.display_class_info()
+
+        self.display_function_description()
+        self.scan_folder_json_files()
+
     def browse_folder(self):
-        selected_dir = filedialog.askdirectory(title="Vyberte priečinok s JSON súbormi")
+        selected_dir = filedialog.askdirectory(title=tr("dlg_choose_folder"))
         if selected_dir:
             self.folder_path_var.set(selected_dir)
             self.scan_folder_json_files()
@@ -1573,14 +2037,14 @@ class GazdaAppGUI(ttk.Window):
 
         if not os.path.exists(folder_path):
             self.refresh_tree_display()
-            self.stats_label.config(text=f"Priečinok '{folder_path}' neexistuje!", bootstyle="danger")
+            self.stats_label.config(text=tr("err_folder_missing", p=folder_path), bootstyle="danger")
             return
 
         json_files = [f for f in os.listdir(folder_path) if f.lower().endswith('.json')]
 
         if not json_files:
             self.refresh_tree_display()
-            self.stats_label.config(text=f"V priečinku '{folder_path}' sa nenachádzajú žiadne .json súbory.", bootstyle="warning")
+            self.stats_label.config(text=tr("err_no_json", p=folder_path), bootstyle="warning")
             return
 
         for filename in json_files:
@@ -1601,7 +2065,7 @@ class GazdaAppGUI(ttk.Window):
                 if isinstance(data, dict):
                     serial_number = extract_serial_number(data, filename)
                     if not serial_number or serial_number == "N/A":
-                        serial_number = "Neznámy Modul"
+                        serial_number = tr("unknown_module")
 
                     is_hv_stab = is_hv_stability_record(data, filename)
 
@@ -1625,11 +2089,11 @@ class GazdaAppGUI(ttk.Window):
                     passed_status = data.get("passed")
 
             except Exception:
-                serial_number = filename.split("_")[0] if "_" in filename else "Chyba Načítania"
-                test_type_str = "Chyba súboru"
+                serial_number = filename.split("_")[0] if "_" in filename else tr("load_error_module")
+                test_type_str = tr("file_error")
 
             if not serial_number:
-                serial_number = "Neznámy Modul"
+                serial_number = tr("unknown_module")
 
             file_record = {
                 "filename": filename,
@@ -1658,11 +2122,11 @@ class GazdaAppGUI(ttk.Window):
             return
 
         search_query = self.search_var.get().strip().lower()
-        filter_status = self.status_filter_var.get()
+        filter_status = self.get_status_code()
         filter_recovery = self.filter_recovery_var.get()
         filter_hvstability = self.filter_hvstability_var.get()
-        sort_by = self.sort_by_var.get()
-        reverse_order = "Zostupne" in self.sort_order_var.get()
+        sort_by = self.get_sort_code()
+        reverse_order = self.get_order_code() == "desc"
 
         total_files = 0
         total_passed = 0
@@ -1714,20 +2178,20 @@ class GazdaAppGUI(ttk.Window):
             mod_failed = sum(1 for r in matching_records if r["passed"] is False or str(r["passed"]).lower() == "false")
             mod_total = len(matching_records)
 
-            if filter_status == "Iba prešlé (ALL PASSED)" and (mod_failed > 0 or mod_passed < mod_total):
+            if filter_status == "passed" and (mod_failed > 0 or mod_passed < mod_total):
                 continue
-            if filter_status == "Iba zlyhané (FAILED)" and mod_failed == 0:
+            if filter_status == "failed" and mod_failed == 0:
                 continue
 
             filtered_modules[sn] = matching_records
 
         def get_module_sort_key(sn_key):
             records = filtered_modules[sn_key]
-            if sort_by == "Dátumu / Času":
+            if sort_by == "date":
                 return max((r["date_dt"] for r in records), default=datetime.min)
-            elif sort_by == "Typu testu":
+            elif sort_by == "type":
                 return records[0]["test_type"] if records else ""
-            elif sort_by == "Názvu súboru":
+            elif sort_by == "filename":
                 return records[0]["filename"] if records else ""
             else:
                 return sn_key
@@ -1737,11 +2201,11 @@ class GazdaAppGUI(ttk.Window):
         for sn in sorted_sn_list:
             records = filtered_modules[sn]
 
-            if sort_by == "Dátumu / Času":
+            if sort_by == "date":
                 records = sorted(records, key=lambda x: x["date_dt"], reverse=reverse_order)
-            elif sort_by == "Typu testu":
+            elif sort_by == "type":
                 records = sorted(records, key=lambda x: x["test_type"], reverse=reverse_order)
-            elif sort_by == "Názvu súboru":
+            elif sort_by == "filename":
                 records = sorted(records, key=lambda x: x["filename"], reverse=reverse_order)
 
             mod_passed = sum(1 for r in records if r["passed"] is True or str(r["passed"]).lower() == "true")
@@ -1755,7 +2219,7 @@ class GazdaAppGUI(ttk.Window):
             displayed_modules_count += 1
 
             if mod_failed > 0:
-                mod_status = f"✗ FAILED ({mod_passed}/{mod_total} Prešlo)"
+                mod_status = tr("mod_failed", p=mod_passed, t=mod_total)
             elif mod_passed == mod_total and mod_total > 0:
                 mod_status = f"✓ ALL PASSED ({mod_passed}/{mod_total})"
             else:
@@ -1763,13 +2227,13 @@ class GazdaAppGUI(ttk.Window):
 
             all_checked = all(r["full_path"] in self.checked_paths for r in records)
             some_checked = any(r["full_path"] in self.checked_paths for r in records)
-            parent_chk = "[x]" if all_checked else ("[-]" if some_checked else "[ ]")
+            parent_chk = "☑" if all_checked else ("☒" if some_checked else "☐")
 
             parent_node = self.tree_folder.insert(
                 "",
                 "end",
-                text=f"Modul: {sn}",
-                values=(parent_chk, f"({mod_total} testov)", "", "", mod_status),
+                text=tr("module_node", sn=sn),
+                values=(parent_chk, tr("n_tests", n=mod_total), "", "", mod_status),
                 open=False,
                 tags=("module_parent", sn)
             )
@@ -1777,16 +2241,16 @@ class GazdaAppGUI(ttk.Window):
             for rec in records:
                 p_stat = rec["passed"]
                 if p_stat is True or str(p_stat).lower() == "true":
-                    status_text = "✓ PASSED (Prešiel)"
+                    status_text = tr("row_pass")
                     tag = "passed"
                 elif p_stat is False or str(p_stat).lower() == "false":
-                    status_text = "✗ FAILED (Neprešiel)"
+                    status_text = tr("row_fail")
                     tag = "failed"
                 else:
                     status_text = "? UNKNOWN"
                     tag = "unknown"
 
-                child_chk = "[x]" if rec["full_path"] in self.checked_paths else "[ ]"
+                child_chk = "☑" if rec["full_path"] in self.checked_paths else "☐"
 
                 self.tree_folder.insert(
                     parent_node,
@@ -1799,7 +2263,7 @@ class GazdaAppGUI(ttk.Window):
         self.apply_theme_colors()
 
         self.stats_label.config(
-            text=f"Zobrazené Moduly: {displayed_modules_count}   |   Súbory: {total_files}   |   ✓ PASSED: {total_passed}   |   ✗ FAILED: {total_failed}   |   ? Neznáme: {total_unknown}",
+            text=tr("stats", m=displayed_modules_count, f=total_files, p=total_passed, fa=total_failed, u=total_unknown),
             bootstyle="info"
         )
 
@@ -1882,9 +2346,7 @@ class GazdaAppGUI(ttk.Window):
         filepath = None
 
         if "module_parent" in tags:
-            if text and "Modul:" in text:
-                sn = text.replace("Modul:", "").strip()
-            elif len(tags) >= 2:
+            if len(tags) >= 2:
                 sn = tags[1]
         else:
             if len(tags) >= 3:
@@ -1901,21 +2363,21 @@ class GazdaAppGUI(ttk.Window):
         if sn:
             self.clipboard_clear()
             self.clipboard_append(sn)
-            messagebox.showinfo("Kopírovanie", f"Sériové číslo ' {sn} ' bolo skopírované.")
+            messagebox.showinfo(tr("copy_title"), tr("copied_sn", v=sn))
 
     def copy_selected_filename(self):
         _, filename, _ = self.get_selected_sn_and_file_info()
         if filename:
             self.clipboard_clear()
             self.clipboard_append(filename)
-            messagebox.showinfo("Kopírovanie", f"Názov súboru ' {filename} ' bol skopírovaný.")
+            messagebox.showinfo(tr("copy_title"), tr("copied_name", v=filename))
 
     def copy_selected_filepath(self):
         _, _, filepath = self.get_selected_sn_and_file_info()
         if filepath:
             self.clipboard_clear()
             self.clipboard_append(filepath)
-            messagebox.showinfo("Kopírovanie", f"Cesta k súboru bola skopírovaná:\n{filepath}")
+            messagebox.showinfo(tr("copy_title"), tr("copied_path", v=filepath))
 
     def get_selected_folder_file_paths(self):
         if self.checked_paths:
@@ -1944,8 +2406,8 @@ class GazdaAppGUI(ttk.Window):
 
         if not file_paths:
             messagebox.showwarning(
-                "Upozornenie",
-                "Označte najprv súbory pomocou políčok [x] v tabuľke alebo vyberte riadky v tabuľke!"
+                tr("warn_title"),
+                tr("msg_select_files")
             )
             return
 
@@ -1954,9 +2416,8 @@ class GazdaAppGUI(ttk.Window):
             from matplotlib.lines import Line2D
         except ImportError:
             messagebox.showerror(
-                "Chyba knižnice",
-                "Na vykreslenie grafu je potrebná knižnica 'matplotlib'.\n"
-                "Nainštalujte ju v termináli pomocou: pip install matplotlib"
+                tr("err_library"),
+                tr("msg_matplotlib")
             )
             return
 
@@ -2017,14 +2478,14 @@ class GazdaAppGUI(ttk.Window):
                                     duration_val = item.get("value")
 
                     if method_val is not None or "recovery" in filename.lower() or "recovery" in str(data.get("testType", "")).lower():
-                        dur_str = f" | Trvanie: {duration_val}" if duration_val is not None else ""
+                        dur_str = tr("plot_duration", v=duration_val) if duration_val is not None else ""
                         recovery_notes.append({
                             "sn": sn,
                             "date": date_str,
                             "date_dt": date_dt,
                             "method": method_val or "N/A",
                             "duration": duration_val,
-                            "label_text": f"λ Metóda: {method_val or 'N/A'}{dur_str} | Dátum: {date_str} |",
+                            "label_text": tr("plot_method_line", m=method_val or 'N/A', dur=dur_str, d=date_str),
                             "filename": filename
                         })
 
@@ -2033,15 +2494,15 @@ class GazdaAppGUI(ttk.Window):
 
         if not valid_curves and not recovery_notes and not hv_stability_records:
             messagebox.showerror(
-                "Chyba dát",
-                "V označených súboroch sa nenájdu žiadne platné dáta na zobrazenie."
+                tr("err_data"),
+                tr("msg_no_valid_folder")
             )
             return
 
         if hv_stability_records and not self.plot_hv_current_var.get() and not self.plot_hv_rms_var.get():
             messagebox.showwarning(
-                "Upozornenie",
-                "Pre HV stability graf zvoľte aspoň jednu krivku (CURRENT alebo CURRENT_RMS)."
+                tr("warn_title"),
+                tr("msg_hv_pick_curve")
             )
             if not valid_curves and not recovery_notes:
                 return
@@ -2070,10 +2531,10 @@ class GazdaAppGUI(ttk.Window):
                 if self.plot_show_module_var.get() and rec["sn"] != "N/A":
                     prefix_parts.append(f"SN: {rec['sn']}")
                 if self.plot_show_date_var.get() and rec["date"] != "N/A":
-                    prefix_parts.append(f"Dátum: {rec['date']}")
+                    prefix_parts.append(tr("plot_date", v=rec['date']))
                 if self.plot_show_status_var.get() and rec["passed"] is not None:
                     p_bool = (rec["passed"] is True or str(rec["passed"]).lower() == "true")
-                    prefix_parts.append(f"Stav: {'PASSED' if p_bool else 'FAILED'}")
+                    prefix_parts.append(tr("plot_status", v='PASSED' if p_bool else 'FAILED'))
                 prefix = " | ".join(prefix_parts) if prefix_parts else rec["filename"]
 
                 if show_curr and hv["current_vals"] is not None:
@@ -2120,7 +2581,7 @@ class GazdaAppGUI(ttk.Window):
                 if plotted_hv_any:
                     plt.show()
                 else:
-                    messagebox.showwarning("Chyba dát", "Zvolená veličina sa v označených súboroch nenachádza.")
+                    messagebox.showwarning(tr("err_data"), tr("msg_no_quantity_folder"))
                 return
 
         valid_curves.sort(key=lambda x: x["date_dt"], reverse=True)
@@ -2154,12 +2615,12 @@ class GazdaAppGUI(ttk.Window):
                 label_parts.append(f"SN: {curve['sn']}")
 
             if show_date and curve["date"] != "N/A":
-                label_parts.append(f"Dátum: {curve['date']}")
+                label_parts.append(tr("plot_date", v=curve['date']))
 
             if show_status and curve["passed"] is not None:
                 p_bool = (curve["passed"] is True or str(curve["passed"]).lower() == "true")
                 p_str = "PASSED" if p_bool else "FAILED"
-                label_parts.append(f"Stav: {p_str}")
+                label_parts.append(tr("plot_status", v=p_str))
 
             if show_vbd and curve["vbd"] is not None:
                 label_parts.append(f"VBD: {curve['vbd']} V")
@@ -2229,7 +2690,7 @@ class GazdaAppGUI(ttk.Window):
 
                     if vbd_diff == 0:
                         dur_val = rn.get("duration")
-                        rn["label_text"] = f"λ Metóda: {rn.get('method', 'N/A')} | Trvanie: {dur_val} | Dátum: {rn['date']} | Posun: 0V"
+                        rn["label_text"] = tr("plot_method_line2", m=rn.get('method', 'N/A'), dur=dur_val, d=rn['date'])
                         rn["is_failed"] = True
                     else:
                         rn["is_failed"] = False
@@ -2269,9 +2730,9 @@ class GazdaAppGUI(ttk.Window):
         final_colors = [item["color"] for item in combined_items]
 
         if single_sn_mode:
-            title_str = f"Modul SN: {common_sn} — I-V charakteristiky"
+            title_str = tr("plot_title_sn", sn=common_sn)
         else:
-            title_str = "Porovnanie I-V charakteristík"
+            title_str = tr("plot_title_cmp")
 
         ax.set_title(title_str, fontsize=13, fontweight='bold', pad=12)
         ax.set_xlabel("Voltage [V]", fontsize=10)
@@ -2322,7 +2783,7 @@ class GazdaAppGUI(ttk.Window):
                 ax.text(
                     (vbd_start + vbd_end) / 2,
                     y_arrow + (y_max - y_min) * 0.025,
-                    f"Posun VBD{label_suffix}: {diff_str}",
+                    tr("plot_vbd_shift", s=label_suffix, d=diff_str),
                     horizontalalignment='center',
                     fontsize=8.5,
                     fontweight='bold',
