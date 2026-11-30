@@ -2,6 +2,7 @@ import inspect
 import json
 import os
 import sys
+import subprocess
 import importlib.util
 import argparse
 import threading
@@ -11,7 +12,7 @@ from datetime import datetime
 import itkdb
 import ttkbootstrap as ttk
 from ttkbootstrap.constants import *
-
+import webbrowser
 import tkinter.font as tkfont
 
 UI_FONT_FAMILY = "TkDefaultFont"
@@ -19,7 +20,6 @@ UI_FONT_FAMILY = "TkDefaultFont"
 
 def _fonts_supporting_slovak():
     """Vráti množinu rodín fontov, ktoré podľa fontconfigu podporujú slovenčinu."""
-    import subprocess
     try:
         out = subprocess.run(["fc-list", ":lang=sk", "family"], capture_output=True,
                              text=True, timeout=5).stdout
@@ -43,7 +43,7 @@ def apply_unicode_font(root, size=10):
     preferred = ("DejaVu Sans", "Noto Sans", "Liberation Sans", "Ubuntu", "Cantarell",
                  "Open Sans", "Roboto", "Segoe UI", "Arial", "Helvetica")
     family = next((f for f in preferred if f in sk_fonts), None)
-    if family is None:  # ľubovoľný bezpätkový font so slovenčinou, nie monospace
+    if family is None:
         cands = sorted(f for f in sk_fonts
                        if "mono" not in f.lower() and "code" not in f.lower()
                        and not f.startswith("@"))
@@ -56,7 +56,6 @@ def apply_unicode_font(root, size=10):
 
     mono = next((f for f in ("DejaVu Sans Mono", "Noto Sans Mono", "Liberation Mono")
                  if f in available), family)
-
 
     for name in ("TkDefaultFont", "TkTextFont", "TkMenuFont", "TkHeadingFont",
                  "TkCaptionFont", "TkTooltipFont", "TkIconFont", "TkSmallCaptionFont"):
@@ -85,14 +84,21 @@ if getattr(sys, 'frozen', False):
     BASE_DIR = os.path.dirname(sys.executable)
 else:
     BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
 DEFAULT_JSON_FILE = ""
 DEFAULT_DATA_FOLDER = os.path.join(BASE_DIR, "data")
-os.makedirs(DEFAULT_DATA_FOLDER, exist_ok=True)
+DEFAULT_GRAPHS_FOLDER = os.path.join(os.path.dirname(DEFAULT_DATA_FOLDER), "graphs")
 
 
 # ======================= Nastavenia aplikácie & jazyky (i18n) =======================
 SETTINGS_FILE = os.path.join(BASE_DIR, "settings.json")
-DEFAULT_SETTINGS = {"language": "sk", "show_label_options": False}
+DEFAULT_SETTINGS = {
+    "language": "sk",
+    "show_label_options": False,
+    "dark_mode": True,
+    "data_folder": DEFAULT_DATA_FOLDER,
+    "graphs_folder": DEFAULT_GRAPHS_FOLDER,
+}
 
 
 def load_settings():
@@ -109,6 +115,13 @@ def load_settings():
     if settings["language"] not in ("sk", "en"):
         settings["language"] = "sk"
     settings["show_label_options"] = bool(settings["show_label_options"])
+    settings["dark_mode"] = bool(settings["dark_mode"])
+    if not isinstance(settings["data_folder"], str) or not settings["data_folder"].strip():
+        settings["data_folder"] = DEFAULT_DATA_FOLDER
+    if not isinstance(settings["graphs_folder"], str) or not settings["graphs_folder"].strip():
+        settings["graphs_folder"] = os.path.join(
+            os.path.dirname(os.path.abspath(settings["data_folder"])), "graphs"
+        )
     return settings
 
 
@@ -121,6 +134,9 @@ def save_settings(settings):
 
 
 SETTINGS = load_settings()
+os.makedirs(SETTINGS["data_folder"], exist_ok=True)
+os.makedirs(SETTINGS["graphs_folder"], exist_ok=True)
+
 LANG = SETTINGS["language"]
 LANG_CODES = ["sk", "en"]
 LANG_NAMES = {"sk": "Slovenčina", "en": "English"}
@@ -142,12 +158,13 @@ TR = {
     "tab_functions": (" \u2699\ufe0f Funkcie ", " \u2699\ufe0f Functions "),
     "tab_class": (" 🔍 Class Inspector ", " 🔍 Class Inspector "),
     "tab_about": (" \u2139\ufe0f About ", " \u2139\ufe0f About "),
-    "tab_settings": (" 🌐 Nastavenia ", " 🌐 Settings "),
+    "tab_settings": (" 🔧 Nastavenia ", " 🔧 Settings "),
 
     # --- spoločné ---
     "warn_title": ("Upozornenie", "Warning"),
     "err_title": ("Chyba", "Error"),
     "browse": ("Prehliadať...", "Browse..."),
+    "open_os": ("📂 Otvoriť v systéme", "📂 Open in OS"),
     "load": ("Načítať", "Load"),
     "reload": ("Obnoviť", "Refresh"),
     "sel_class": ("Vyber triedu (Class):", "Select class:"),
@@ -233,10 +250,18 @@ TR = {
                                "The selected quantity is not present in the selected files."),
     "msg_no_valid_folder": ("V označených súboroch sa nenájdu žiadne platné dáta na zobrazenie.",
                             "No valid data to display in the selected files."),
+    "dlg_save_graph": ("Uložiť graf", "Save graph"),
 
     # --- záložka Hromadná kontrola ---
-    "folder_frame": (" Nastavenie priečinka ", " Folder settings "),
-    "folder_label": ("Priečinok:", "Folder:"),
+    "folder_frame": (" Nastavenie priečinka (Dáta) ", " Folder settings (Data) "),
+    "folder_label": ("Priečinok dát:", "Data folder:"),
+    "graphs_folder_frame": (" Nastavenie priečinka pre grafy ", " Graphs folder settings "),
+    "graphs_folder_label": ("Priečinok grafov:", "Graphs folder:"),
+    "dlg_choose_graphs_folder": ("Vyberte priečinok pre ukladanie grafov", "Select folder for saving graphs"),
+    "loaded_files_count": ("Načítané súbory: {n} (.json)   |   Moduly: {m}",
+                           "Loaded files: {n} (.json)   |   Modules: {m}"),
+    "loaded_files_none": ("Načítané súbory: 0 (.json)", "Loaded files: 0 (.json)"),
+    "err_open_dir": ("Nepodarilo sa otvoriť priečinok:\n{e}", "Failed to open folder:\n{e}"),
     "scan_btn": ("🔄 Načítať znova", "🔄 Reload"),
     "expand_all": ("➕ Rozbaliť všetko", "➕ Expand all"),
     "collapse_all": ("➖ Zbaliť všetko", "➖ Collapse all"),
@@ -345,11 +370,8 @@ TR = {
         "• Vykreslenie grafu: Generovanie I-V charakteristiky alebo priebehu HV stability (CURRENT / CURRENT_RMS, spájanie bodov).\n"
         "\n"
         "=== 📁 2. HROMADNÁ KONTROLA ===\n"
-        "• Skenovanie priečinka: Automatické načítanie všetkých JSON súborov zo zadaného adresára zoskupených podľa sériového čísla (SN) modulu.\n"
-        "• Filtrovanie a vyhľadávanie:\n"
-        "  - Vyhľadávacie pole pre filtrovanie podľa SN, názvu súboru alebo typu testu.\n"
-        "  - Stavové filtre (Všetky moduly, Iba prešlé, Iba zlyhané).\n"
-        "  - Filtre „Len 'Module Recovery'“ a „Len 'HvStability'“.\n"
+        "• Prehľad všetkých JSON súborov z priečinka dát zoskupených podľa sériového čísla (SN) modulu.\n"
+        "• Rozbaľovanie / zbaľovanie modulov, vyhľadávanie, stavové filtre a filtre „Len 'Module Recovery'“ / „Len 'HvStability'“.\n"
         "• Zoraďovanie (s formátom dátumu dd/mm/yyyy a predvoleným zoradením zostupne) a zaškrtávanie pre hromadné vykresľovanie testov.\n"
         "\n"
         "=== \u2699\ufe0f 3. FUNKCIE ===\n"
@@ -360,12 +382,17 @@ TR = {
         "• Inšpekcia tried v module modulegazda.\n"
         "\n"
         "=== \u2139\ufe0f 5. ABOUT ===\n"
-        "• Informácie o aplikácii, prepínanie tmavého a svetlého režimu.\n"
+        "• Informácie o aplikácii a prehľad ovládania.\n"
         "\n"
-        "=== 🌐 6. NASTAVENIA ===\n"
-        "• Výber jazyka aplikácie (slovenčina / angličtina).\n"
+        "=== 🔧 6. NASTAVENIA ===\n"
+        "• Výber jazyka aplikácie (slovenčina / angličtina) a prepínanie tmavého / svetlého režimu.\n"
+        "• Nastavenie priečinka dát (s počtom načítaných súborov) a priečinka pre ukladanie grafov s priamym otvorením v systéme.\n"
         "• Zapnutie / vypnutie prepínačov popisov grafu (SN, Dátum, Stav, VBD) v hromadnej kontrole.\n"
-        "• Nastavenia sa ukladajú do súboru settings.json.\n",
+        "• Všetky nastavenia sa automaticky ukladajú do súboru settings.json.\n"
+        "\n"
+        "=== 🌐 7. GIT ===\n"
+        "• Link pre GitLab MFFUK: https://gitlab.mff.cuni.cz/gazdag/itk-gazdagui\n"
+        "• Link pre GitHub: https://github.com/Gairu8s/Gazda-sfg-itk",
 
         "=== 📄 1. JSON INSPECTOR ===\n"
         "• Loading a file: Enter the path manually or choose a JSON file with the \"Browse...\" button.\n"
@@ -375,11 +402,8 @@ TR = {
         "• Graph: Generates the I-V characteristic or the HV stability trend (CURRENT / CURRENT_RMS, connecting points).\n"
         "\n"
         "=== 📁 2. BULK CHECK ===\n"
-        "• Folder scan: Automatically loads all JSON files from the given directory, grouped by module serial number (SN).\n"
-        "• Filtering and searching:\n"
-        "  - Search field for filtering by SN, file name or test type.\n"
-        "  - Status filters (All modules, Only passed, Only failed).\n"
-        "  - Filters \"Only 'Module Recovery'\" and \"Only 'HvStability'\".\n"
+        "• Overview of all JSON files from the data folder, grouped by module serial number (SN).\n"
+        "• Expand / collapse modules, search, status filters and \"Only 'Module Recovery'\" / \"Only 'HvStability'\" filters.\n"
         "• Sorting (date format dd/mm/yyyy, descending by default) and check boxes for bulk plotting of tests.\n"
         "\n"
         "=== \u2699\ufe0f 3. FUNCTIONS ===\n"
@@ -390,16 +414,22 @@ TR = {
         "• Inspection of classes in the modulegazda module.\n"
         "\n"
         "=== \u2139\ufe0f 5. ABOUT ===\n"
-        "• Information about the application, switching between dark and light mode.\n"
+        "• Information about the application and controls overview.\n"
         "\n"
-        "=== 🌐 6. SETTINGS ===\n"
-        "• Application language selection (Slovak / English).\n"
+        "=== 🔧 6. SETTINGS ===\n"
+        "• Application language selection (Slovak / English) and dark / light mode switch.\n"
+        "• Data folder settings (showing loaded file count) and graphs folder settings with direct OS folder opening.\n"
         "• Show / hide the graph label toggles (SN, Date, Status, VBD) in the bulk check.\n"
-        "• Settings are stored in the settings.json file.\n"),
+        "• All settings are automatically stored in the settings.json file.\n"
+        "\n"
+        "=== 🌐 7. GIT ===\n"
+        "• Link for GitLab MFFUK: https://gitlab.mff.cuni.cz/gazdag/itk-gazdagui\n"
+        "• Link for GitHub: https://github.com/Gairu8s/Gazda-sfg-itk"),
 
     # --- záložka Nastavenia ---
-    "set_lang_frame": (" Jazyk / Language ", " Jazyk / Language "),
+    "set_lang_frame": (" Jazyk & Vzhľad ", " Language & Appearance "),
     "set_lang_label": ("Jazyk aplikácie:", "Application language:"),
+    "set_theme_label": ("Farebný režim:", "Color theme:"),
     "set_graph_frame": (" Hromadný graf ", " Bulk graph "),
     "set_label_opts": ("Zobraziť prepínače popisov grafu (SN, Dátum, Stav, VBD)",
                        "Show graph label toggles (SN, Date, Status, VBD)"),
@@ -424,7 +454,6 @@ def tr(key, **kw):
         return key
     text = entry[_LANG_IDX.get(LANG, 0)]
     return text.format(**kw) if kw else text
-
 
 
 def load_external_module(module_name):
@@ -498,6 +527,35 @@ def extract_serial_number(data, filename=""):
     if filename and "_" in filename:
         return filename.split("_")[0]
     return "N/A"
+
+
+def sanitize_filename_base(name, fallback="graph"):
+    """Odstráni nepovolené znaky z názvu súboru."""
+    if not name or str(name).strip() in ("", "N/A"):
+        return fallback
+    cleaned = "".join(ch if (ch.isalnum() or ch in ("-", "_")) else "_" for ch in str(name).strip())
+    cleaned = cleaned.strip("_")
+    return cleaned or fallback
+
+
+def get_unique_filename(directory, base_name, ext=".png"):
+    """
+    Vráti jedinečný názov súboru v zadanom priečinku:
+    ak '<base_name><ext>' neexistuje, vráti '<base_name><ext>';
+    inak hľadá '<base_name>-1<ext>', '<base_name>-2<ext>', '<base_name>-3<ext>'...
+    """
+    if not ext.startswith("."):
+        ext = f".{ext}"
+    safe_base = sanitize_filename_base(base_name)
+    candidate = f"{safe_base}{ext}"
+    if not os.path.exists(os.path.join(directory, candidate)):
+        return candidate
+    idx = 1
+    while True:
+        candidate = f"{safe_base}-{idx}{ext}"
+        if not os.path.exists(os.path.join(directory, candidate)):
+            return candidate
+        idx += 1
 
 
 def extract_properties_map(props_raw):
@@ -665,7 +723,6 @@ def extract_iv_data_from_results(results_list):
         name = str(item.get("name", ""))
         val = item.get("value")
 
-        # 1. Získanie napätia (vždy absolútna hodnota)
         if code in ("VOLTAGE", "V") and isinstance(val, list):
             voltage_vals = []
             for x in val:
@@ -676,7 +733,6 @@ def extract_iv_data_from_results(results_list):
             if name:
                 xlabel = name
 
-        # 2. Získanie prúdu
         elif code in ("CURRENT", "I") and isinstance(val, list):
             current_vals = val
             if name:
@@ -689,7 +745,6 @@ def extract_iv_data_from_results(results_list):
                 current_vals = val
                 ylabel = name or "PS Current"
 
-        # 3. VBD Breakdown voltage
         elif code == "VBD":
             if isinstance(val, (int, float)) and abs(val) < 1e6:
                 vbd_val = val
@@ -803,7 +858,8 @@ class FindDialog(tk.Toplevel):
 
 class GazdaAppGUI(ttk.Window):
     def __init__(self):
-        super().__init__(themename="darkly")
+        self.is_dark_mode = bool(SETTINGS["dark_mode"])
+        super().__init__(themename="darkly" if self.is_dark_mode else "flatly")
         apply_unicode_font(self)
 
         self.base_title = "Gazda GUI - File Viewer & Tools"
@@ -811,13 +867,15 @@ class GazdaAppGUI(ttk.Window):
         self.geometry("1150x780")
         self.minsize(950, 600)
 
-        self.is_dark_mode = True
         self.current_json_data = None
         self.client_instance = None
         self.bad_connection = False
         self.w_data = []
         self.raw_folder_data = {}
         self.checked_paths = set()
+
+        self.folder_path_var = tk.StringVar(value=SETTINGS["data_folder"])
+        self.graphs_folder_var = tk.StringVar(value=SETTINGS["graphs_folder"])
 
         self.filter_recovery_var = tk.BooleanVar(value=False)
         self.filter_hvstability_var = tk.BooleanVar(value=False)
@@ -872,8 +930,92 @@ class GazdaAppGUI(ttk.Window):
         if os.path.exists(DEFAULT_JSON_FILE):
             self.load_json_file()
 
-        if os.path.exists(self.folder_path_var.get()):
-            self.scan_folder_json_files()
+        self.scan_folder_json_files()
+
+    def open_directory_in_os(self, path_str):
+        """Otvorí zadaný priečinok v natívnom správcovi súborov operačného systému."""
+        target = os.path.abspath(path_str.strip()) if path_str and path_str.strip() else BASE_DIR
+        try:
+            os.makedirs(target, exist_ok=True)
+            if sys.platform.startswith("win"):
+                os.startfile(target)
+            elif sys.platform == "darwin":
+                subprocess.Popen(["open", target])
+            else:
+                subprocess.Popen(["xdg-open", target])
+        except Exception as e:
+            messagebox.showerror(tr("err_title"), tr("err_open_dir", e=e))
+
+    def get_graphs_folder(self):
+        """Vráti priečinok pre grafy z nastavení (predvolene 'graphs' na rovnakej úrovni ako 'data')."""
+        raw_graphs = self.graphs_folder_var.get().strip()
+        if raw_graphs:
+            graphs_dir = os.path.abspath(raw_graphs)
+            os.makedirs(graphs_dir, exist_ok=True)
+            return graphs_dir
+
+        raw_data = self.folder_path_var.get().strip()
+        if raw_data:
+            base_of_data = os.path.dirname(os.path.abspath(raw_data))
+            graphs_dir = os.path.join(base_of_data, "graphs")
+            os.makedirs(graphs_dir, exist_ok=True)
+            return graphs_dir
+
+        os.makedirs(DEFAULT_GRAPHS_FOLDER, exist_ok=True)
+        return DEFAULT_GRAPHS_FOLDER
+
+    def configure_figure_save_action(self, fig, base_name="graph"):
+        """
+        Nastaví tlačidlo uloženia v matplotlib lište tak, aby sa ukladanie nespúšťalo automaticky,
+        ale po kliknutí na uložiť otvorilo dialóg v priečinku 'graphs' s predvyplneným názvom SN modulu
+        (a pri duplicite automaticky vo formáte '<SN>-1', '<SN>-2', '<SN>-3' ...).
+        """
+        import matplotlib as mpl
+        graphs_dir = self.get_graphs_folder()
+        mpl.rcParams["savefig.directory"] = graphs_dir
+
+        manager = getattr(fig.canvas, "manager", None)
+        toolbar = getattr(manager, "toolbar", None)
+        if toolbar is not None and hasattr(toolbar, "save_figure"):
+            def _custom_save_figure(*args, **kwargs):
+                target_dir = self.get_graphs_folder()
+                default_ext = ".png"
+                initial_filename = get_unique_filename(target_dir, base_name, default_ext)
+
+                filetypes = []
+                canvas = fig.canvas
+                if hasattr(canvas, "get_supported_filetypes"):
+                    ft_map = canvas.get_supported_filetypes()
+                    preferred_order = ["png", "pdf", "svg", "eps", "jpg", "jpeg"]
+                    ordered_exts = [e for e in preferred_order if e in ft_map] + [
+                        e for e in ft_map if e not in preferred_order
+                    ]
+                    for ext in ordered_exts:
+                        desc = ft_map[ext]
+                        filetypes.append((f"{desc} (*.{ext})", f"*.{ext}"))
+                if not filetypes:
+                    filetypes = [("PNG (*.png)", "*.png"), ("All files (*.*)", "*.*")]
+
+                chosen_path = filedialog.asksaveasfilename(
+                    parent=toolbar.winfo_toplevel(),
+                    title=tr("dlg_save_graph"),
+                    initialdir=target_dir,
+                    initialfile=initial_filename,
+                    defaultextension=default_ext,
+                    filetypes=filetypes,
+                )
+                if chosen_path:
+                    chosen_dir = os.path.dirname(os.path.abspath(chosen_path))
+                    os.makedirs(chosen_dir, exist_ok=True)
+                    chosen_file = os.path.basename(chosen_path)
+                    stem, ext = os.path.splitext(chosen_file)
+                    if not ext:
+                        ext = default_ext
+                    unique_name = get_unique_filename(chosen_dir, stem, ext)
+                    final_path = os.path.join(chosen_dir, unique_name)
+                    fig.savefig(final_path)
+
+            toolbar.save_figure = _custom_save_figure
 
     def open_find_dialog(self, event=None):
         if hasattr(self, 'find_dialog') and self.find_dialog and self.find_dialog.winfo_exists():
@@ -884,13 +1026,17 @@ class GazdaAppGUI(ttk.Window):
 
     def toggle_theme(self):
         self.is_dark_mode = not self.is_dark_mode
+        SETTINGS["dark_mode"] = self.is_dark_mode
+        save_settings(SETTINGS)
 
         if self.is_dark_mode:
             self.style.theme_use("darkly")
-            self.btn_theme.config(text=tr("theme_dark"), bootstyle="outline-light")
+            if hasattr(self, "btn_theme"):
+                self.btn_theme.config(text=tr("theme_dark"), bootstyle="outline-light")
         else:
             self.style.theme_use("flatly")
-            self.btn_theme.config(text=tr("theme_light"), bootstyle="outline-dark")
+            if hasattr(self, "btn_theme"):
+                self.btn_theme.config(text=tr("theme_light"), bootstyle="outline-dark")
 
         self.apply_theme_colors()
 
@@ -937,6 +1083,10 @@ class GazdaAppGUI(ttk.Window):
             self.tree_folder.tag_configure("failed", background=fail_bg, foreground=fail_fg, font=(UI_FONT_FAMILY, 9, "bold"))
             self.tree_folder.tag_configure("unknown", foreground=unknown_fg)
 
+        if hasattr(self, "about_text"):
+            link_fg = "#66b2ff" if self.is_dark_mode else "#0056b3"
+            self.about_text.tag_configure("git_link", foreground=link_fg, underline=True)
+
     def setup_context_menu(self):
         self.context_menu = tk.Menu(self, tearoff=0)
         self.context_menu.add_command(label=tr("ctx_sn"), command=self.copy_selected_sn)
@@ -958,14 +1108,6 @@ class GazdaAppGUI(ttk.Window):
 
         load_btn = ttk.Button(input_frame, text=tr("load"), command=self.load_json_file)
         load_btn.grid(row=0, column=3, padx=5, pady=5)
-
-        self.btn_theme = ttk.Button(
-            input_frame,
-            text=tr("theme_dark"),
-            command=self.toggle_theme,
-            bootstyle="outline-light"
-        )
-        self.btn_theme.grid(row=0, column=4, padx=5, pady=5)
 
         input_frame.columnconfigure(1, weight=1)
 
@@ -1036,6 +1178,7 @@ class GazdaAppGUI(ttk.Window):
     def browse_file(self):
         filename = filedialog.askopenfilename(
             title=tr("dlg_choose_json"),
+            initialdir=self.folder_path_var.get().strip() or BASE_DIR,
             filetypes=[("JSON files", "*.json"), ("All files", "*.*")]
         )
         if filename:
@@ -1218,6 +1361,7 @@ class GazdaAppGUI(ttk.Window):
 
         fname = os.path.basename(self.file_path_var.get())
         sn = extract_serial_number(self.current_json_data, fname)
+        sn_base = sn if sn and sn != "N/A" else "graph"
         connect_pts = self.plot_connect_points_var.get()
 
         # Vetva pre HV stability (zobrazuje zvolené krivky CURRENT / CURRENT_RMS)
@@ -1240,13 +1384,11 @@ class GazdaAppGUI(ttk.Window):
                     plt.style.use("dark_background")
                     curr_color = "#3399ff"
                     rms_color = "#ffb84d"
-                    limit_color = "#ff4d4d"
                     grid_alpha = 0.3
                 else:
                     plt.style.use("default")
                     curr_color = "#0066cc"
                     rms_color = "#e67e00"
-                    limit_color = "crimson"
                     grid_alpha = 0.6
 
                 fig, ax = plt.subplots(figsize=(9, 6))
@@ -1287,15 +1429,6 @@ class GazdaAppGUI(ttk.Window):
                     )
                     return
 
-                #if hv_data.get("ps_ilimit") is not None:
-                #    ax.axhline(
-                #       y=hv_data["ps_ilimit"],
-                #       color=limit_color,
-                #       linestyle=':',
-                #       linewidth=1.5,
-                #       label=f"PS_ILIMIT ({hv_data['ps_ilimit']})"
-                #   )
-
                 title_parts = ["HV Stability"]
                 if sn and sn != "N/A":
                     title_parts.append(f"SN: {sn}")
@@ -1309,6 +1442,7 @@ class GazdaAppGUI(ttk.Window):
                 ax.legend(loc='best')
 
                 plt.tight_layout()
+                self.configure_figure_save_action(fig, base_name=sn_base)
                 plt.show()
                 return
 
@@ -1368,6 +1502,7 @@ class GazdaAppGUI(ttk.Window):
             ax.legend(loc='lower right')
 
             plt.tight_layout()
+            self.configure_figure_save_action(fig, base_name=sn_base)
             plt.show()
         else:
             messagebox.showerror(
@@ -1376,29 +1511,6 @@ class GazdaAppGUI(ttk.Window):
             )
 
     def setup_folder_tab(self):
-        top_frame = ttk.LabelFrame(self.tab_folder, text=tr("folder_frame"), padding=8)
-        top_frame.pack(fill="x", padx=10, pady=5)
-
-        ttk.Label(top_frame, text=tr("folder_label")).grid(row=0, column=0, sticky="w", padx=5, pady=2)
-
-        self.folder_path_var = tk.StringVar(value=DEFAULT_DATA_FOLDER)
-        folder_entry = ttk.Entry(top_frame, textvariable=self.folder_path_var)
-        folder_entry.grid(row=0, column=1, sticky="ew", padx=5, pady=2)
-
-        browse_folder_btn = ttk.Button(top_frame, text=tr("browse"), command=self.browse_folder)
-        browse_folder_btn.grid(row=0, column=2, padx=5, pady=2)
-
-        scan_btn = ttk.Button(top_frame, text=tr("scan_btn"), command=self.scan_folder_json_files, bootstyle="primary")
-        scan_btn.grid(row=0, column=3, padx=5, pady=2)
-
-        expand_btn = ttk.Button(top_frame, text=tr("expand_all"), command=self.expand_all_nodes, bootstyle="outline-secondary")
-        expand_btn.grid(row=0, column=4, padx=3, pady=2)
-
-        collapse_btn = ttk.Button(top_frame, text=tr("collapse_all"), command=self.collapse_all_nodes, bootstyle="outline-secondary")
-        collapse_btn.grid(row=0, column=5, padx=3, pady=2)
-
-        top_frame.columnconfigure(1, weight=1)
-
         filter_frame = ttk.LabelFrame(self.tab_folder, text=tr("filter_frame"), padding=8)
         filter_frame.pack(fill="x", padx=10, pady=5)
 
@@ -1488,7 +1600,7 @@ class GazdaAppGUI(ttk.Window):
 
         ttk.Checkbutton(graph_options_frame, text="CURRENT", variable=self.plot_hv_current_var, bootstyle="square-toggle").pack(side="left", padx=4)
         ttk.Checkbutton(graph_options_frame, text="CURRENT_RMS", variable=self.plot_hv_rms_var, bootstyle="square-toggle").pack(side="left", padx=4)
-        
+
         ttk.Separator(graph_options_frame, orient="vertical").pack(side="left", fill="y", padx=8)
 
         ttk.Checkbutton(graph_options_frame, text=tr("connect_pts"), variable=self.plot_connect_points_var, bootstyle="square-toggle").pack(side="left", padx=4)
@@ -1501,13 +1613,30 @@ class GazdaAppGUI(ttk.Window):
         )
         btn_plot_multiple.pack(side="left", padx=12)
 
+        stats_bar = ttk.Frame(self.tab_folder)
+        stats_bar.pack(fill="x", padx=10, pady=(2, 5))
+
         self.stats_label = ttk.Label(
-            self.tab_folder,
+            stats_bar,
             text=tr("loading"),
             font=(UI_FONT_FAMILY, 10, "bold"),
             padding=(5, 2)
         )
-        self.stats_label.pack(fill="x", padx=10, pady=(2, 5))
+        self.stats_label.pack(side="left", fill="x", expand=True)
+
+        ttk.Button(
+            stats_bar,
+            text=tr("collapse_all"),
+            command=self.collapse_all_nodes,
+            bootstyle="outline-secondary"
+        ).pack(side="right", padx=3)
+
+        ttk.Button(
+            stats_bar,
+            text=tr("expand_all"),
+            command=self.expand_all_nodes,
+            bootstyle="outline-secondary"
+        ).pack(side="right", padx=3)
 
         table_frame = ttk.LabelFrame(self.tab_folder, text=tr("table_frame"), padding=8)
         table_frame.pack(fill="both", expand=True, padx=10, pady=(0, 10))
@@ -1862,16 +1991,49 @@ class GazdaAppGUI(ttk.Window):
         scrollbar.pack(side="right", fill="y")
         self.about_text.config(yscrollcommand=scrollbar.set)
 
+        self.about_text.tag_bind("git_link", "<Button-1>", self._on_about_link_click)
+        self.about_text.tag_bind("git_link", "<Enter>", lambda e: self.about_text.config(cursor="hand2"))
+        self.about_text.tag_bind("git_link", "<Leave>", lambda e: self.about_text.config(cursor=""))
+
         self.fill_about_text()
 
-    # ------------------------------------------------------------------ Nastavenia & jazyk
+    def _on_about_link_click(self, event):
+        idx = self.about_text.index(f"@{event.x},{event.y}")
+        ranges = self.about_text.tag_ranges("git_link")
+        for i in range(0, len(ranges), 2):
+            start, end = ranges[i], ranges[i + 1]
+            if self.about_text.compare(start, "<=", idx) and self.about_text.compare(idx, "<", end):
+                url = self.about_text.get(start, end).strip()
+                if url:
+                    webbrowser.open(url)
+                break
+
     def fill_about_text(self):
         self.about_text.config(state="normal")
         self.about_text.delete("1.0", tk.END)
-        self.about_text.insert(tk.END, tr("about_text"))
+        content = tr("about_text")
+        self.about_text.insert(tk.END, content)
+
+        for prefix in ("https://", "http://"):
+            start_pos = "1.0"
+            while True:
+                pos = self.about_text.search(prefix, start_pos, stopindex=tk.END)
+                if not pos:
+                    break
+                line_end = self.about_text.index(f"{pos} lineend")
+                line_text = self.about_text.get(pos, line_end)
+                url = line_text.split()[0].rstrip(".,;:)")
+                end_pos = f"{pos}+{len(url)}c"
+                self.about_text.tag_add("git_link", pos, end_pos)
+                start_pos = end_pos
+
+        self.apply_theme_colors()
         self.about_text.config(state="disabled")
 
+    # ------------------------------------------------------------------ Nastavenia & jazyk
+
     def setup_settings_tab(self):
+        # 1. Jazyk & Farebný režim (Dark / Light)
         lang_frame = ttk.LabelFrame(self.tab_settings, text=tr("set_lang_frame"), padding=15)
         lang_frame.pack(fill="x", padx=10, pady=10)
 
@@ -1887,6 +2049,78 @@ class GazdaAppGUI(ttk.Window):
         self.lang_combo.grid(row=0, column=1, sticky="w", padx=5, pady=5)
         self.lang_combo.bind("<<ComboboxSelected>>", self.on_language_selected)
 
+        ttk.Label(lang_frame, text=tr("set_theme_label")).grid(row=1, column=0, sticky="w", padx=5, pady=5)
+        self.btn_theme = ttk.Button(
+            lang_frame,
+            text=tr("theme_dark") if self.is_dark_mode else tr("theme_light"),
+            command=self.toggle_theme,
+            bootstyle="outline-light" if self.is_dark_mode else "outline-dark"
+        )
+        self.btn_theme.grid(row=1, column=1, sticky="w", padx=5, pady=5)
+
+        # 2. Nastavenie priečinka (Dáta)
+        data_folder_frame = ttk.LabelFrame(self.tab_settings, text=tr("folder_frame"), padding=15)
+        data_folder_frame.pack(fill="x", padx=10, pady=10)
+
+        ttk.Label(data_folder_frame, text=tr("folder_label")).grid(row=0, column=0, sticky="w", padx=5, pady=5)
+        folder_entry = ttk.Entry(data_folder_frame, textvariable=self.folder_path_var)
+        folder_entry.grid(row=0, column=1, sticky="ew", padx=5, pady=5)
+        folder_entry.bind("<Return>", lambda e: self.on_data_folder_changed())
+
+        ttk.Button(
+            data_folder_frame,
+            text=tr("browse"),
+            command=self.browse_folder
+        ).grid(row=0, column=2, padx=4, pady=5)
+
+        ttk.Button(
+            data_folder_frame,
+            text=tr("scan_btn"),
+            command=self.on_data_folder_changed,
+            bootstyle="primary"
+        ).grid(row=0, column=3, padx=4, pady=5)
+
+        ttk.Button(
+            data_folder_frame,
+            text=tr("open_os"),
+            command=lambda: self.open_directory_in_os(self.folder_path_var.get()),
+            bootstyle="outline-info"
+        ).grid(row=0, column=4, padx=4, pady=5)
+
+        self.settings_data_count_label = ttk.Label(
+            data_folder_frame,
+            text=tr("loaded_files_none"),
+            font=(UI_FONT_FAMILY, 9, "bold")
+        )
+        self.settings_data_count_label.grid(row=1, column=1, columnspan=4, sticky="w", padx=5, pady=(2, 0))
+
+        data_folder_frame.columnconfigure(1, weight=1)
+
+        # 3. Nastavenie priečinka pre grafy
+        graphs_folder_frame = ttk.LabelFrame(self.tab_settings, text=tr("graphs_folder_frame"), padding=15)
+        graphs_folder_frame.pack(fill="x", padx=10, pady=10)
+
+        ttk.Label(graphs_folder_frame, text=tr("graphs_folder_label")).grid(row=0, column=0, sticky="w", padx=5, pady=5)
+        graphs_entry = ttk.Entry(graphs_folder_frame, textvariable=self.graphs_folder_var)
+        graphs_entry.grid(row=0, column=1, sticky="ew", padx=5, pady=5)
+        graphs_entry.bind("<Return>", lambda e: self.on_graphs_folder_changed())
+
+        ttk.Button(
+            graphs_folder_frame,
+            text=tr("browse"),
+            command=self.browse_graphs_folder
+        ).grid(row=0, column=2, padx=4, pady=5)
+
+        ttk.Button(
+            graphs_folder_frame,
+            text=tr("open_os"),
+            command=lambda: self.open_directory_in_os(self.get_graphs_folder()),
+            bootstyle="outline-info"
+        ).grid(row=0, column=3, padx=4, pady=5)
+
+        graphs_folder_frame.columnconfigure(1, weight=1)
+
+        # 4. Nastavenia hromadného grafu
         graph_frame = ttk.LabelFrame(self.tab_settings, text=tr("set_graph_frame"), padding=15)
         graph_frame.pack(fill="x", padx=10, pady=10)
 
@@ -1905,6 +2139,37 @@ class GazdaAppGUI(ttk.Window):
             wraplength=900,
             justify="left"
         ).pack(anchor="w", padx=5, pady=(0, 5))
+
+    def on_data_folder_changed(self):
+        new_path = self.folder_path_var.get().strip()
+        if not new_path:
+            new_path = DEFAULT_DATA_FOLDER
+            self.folder_path_var.set(new_path)
+        SETTINGS["data_folder"] = new_path
+        save_settings(SETTINGS)
+        self.scan_folder_json_files()
+
+    def on_graphs_folder_changed(self):
+        new_path = self.graphs_folder_var.get().strip()
+        if not new_path:
+            new_path = os.path.join(
+                os.path.dirname(os.path.abspath(self.folder_path_var.get().strip() or DEFAULT_DATA_FOLDER)),
+                "graphs"
+            )
+            self.graphs_folder_var.set(new_path)
+        os.makedirs(new_path, exist_ok=True)
+        SETTINGS["graphs_folder"] = new_path
+        save_settings(SETTINGS)
+
+    def browse_graphs_folder(self):
+        initial = self.graphs_folder_var.get().strip() or self.get_graphs_folder()
+        selected_dir = filedialog.askdirectory(
+            title=tr("dlg_choose_graphs_folder"),
+            initialdir=initial if os.path.exists(initial) else BASE_DIR
+        )
+        if selected_dir:
+            self.graphs_folder_var.set(selected_dir)
+            self.on_graphs_folder_changed()
 
     def on_language_selected(self, event=None):
         idx = self.lang_combo.current()
@@ -1975,7 +2240,6 @@ class GazdaAppGUI(ttk.Window):
 
     def retranslate_ui(self):
         """Prepne všetky texty v aplikácii na aktuálny jazyk (LANG)."""
-        # statické widgety (labely, tlačidlá, rámy, checkbuttony...)
         self._retranslate_widget_tree(self)
 
         # záložky
@@ -2018,10 +2282,14 @@ class GazdaAppGUI(ttk.Window):
         self.scan_folder_json_files()
 
     def browse_folder(self):
-        selected_dir = filedialog.askdirectory(title=tr("dlg_choose_folder"))
+        initial = self.folder_path_var.get().strip()
+        selected_dir = filedialog.askdirectory(
+            title=tr("dlg_choose_folder"),
+            initialdir=initial if os.path.exists(initial) else BASE_DIR
+        )
         if selected_dir:
             self.folder_path_var.set(selected_dir)
-            self.scan_folder_json_files()
+            self.on_data_folder_changed()
 
     def expand_all_nodes(self):
         for parent in self.tree_folder.get_children():
@@ -2031,20 +2299,36 @@ class GazdaAppGUI(ttk.Window):
         for parent in self.tree_folder.get_children():
             self.tree_folder.item(parent, open=False)
 
+    def _update_settings_data_count(self, file_count=0, module_count=0, status_msg=None):
+        if not hasattr(self, "settings_data_count_label"):
+            return
+        if status_msg is not None:
+            self.settings_data_count_label.config(text=status_msg)
+        elif file_count > 0:
+            self.settings_data_count_label.config(
+                text=tr("loaded_files_count", n=file_count, m=module_count)
+            )
+        else:
+            self.settings_data_count_label.config(text=tr("loaded_files_none"))
+
     def scan_folder_json_files(self):
         folder_path = self.folder_path_var.get().strip()
         self.raw_folder_data.clear()
 
         if not os.path.exists(folder_path):
             self.refresh_tree_display()
-            self.stats_label.config(text=tr("err_folder_missing", p=folder_path), bootstyle="danger")
+            msg = tr("err_folder_missing", p=folder_path)
+            self.stats_label.config(text=msg, bootstyle="danger")
+            self._update_settings_data_count(status_msg=msg)
             return
 
         json_files = [f for f in os.listdir(folder_path) if f.lower().endswith('.json')]
 
         if not json_files:
             self.refresh_tree_display()
-            self.stats_label.config(text=tr("err_no_json", p=folder_path), bootstyle="warning")
+            msg = tr("err_no_json", p=folder_path)
+            self.stats_label.config(text=msg, bootstyle="warning")
+            self._update_settings_data_count(0, 0)
             return
 
         for filename in json_files:
@@ -2112,6 +2396,7 @@ class GazdaAppGUI(ttk.Window):
                 self.raw_folder_data[serial_number] = []
             self.raw_folder_data[serial_number].append(file_record)
 
+        self._update_settings_data_count(len(json_files), len(self.raw_folder_data))
         self.refresh_tree_display()
 
     def refresh_tree_display(self):
@@ -2339,7 +2624,6 @@ class GazdaAppGUI(ttk.Window):
         item_id = selected_items[0]
         tags = self.tree_folder.item(item_id, "tags")
         values = self.tree_folder.item(item_id, "values")
-        text = self.tree_folder.item(item_id, "text")
 
         sn = None
         filename = None
@@ -2515,7 +2799,6 @@ class GazdaAppGUI(ttk.Window):
             plt.style.use("default")
             grid_alpha = 0.6
 
-        # Ak sú označené HV stability súbory, vykreslíme ich graf podľa zvolených checkboxov
         if hv_stability_records and (self.plot_hv_current_var.get() or self.plot_hv_rms_var.get()):
             hv_stability_records.sort(key=lambda x: x["date_dt"], reverse=True)
             fig_hv, ax_hv = plt.subplots(figsize=(10, 6.5))
@@ -2523,6 +2806,9 @@ class GazdaAppGUI(ttk.Window):
             show_curr = self.plot_hv_current_var.get()
             show_rms = self.plot_hv_rms_var.get()
             plotted_hv_any = False
+
+            hv_sns = {r["sn"] for r in hv_stability_records if r["sn"] and r["sn"] != "N/A"}
+            hv_base_name = "_".join(sorted(hv_sns)) if hv_sns else "HV_Stability"
 
             for rec in hv_stability_records:
                 hv = rec["hv"]
@@ -2574,6 +2860,7 @@ class GazdaAppGUI(ttk.Window):
                 ax_hv.grid(True, linestyle='--', alpha=grid_alpha)
                 ax_hv.legend(loc='best', fontsize=8)
                 fig_hv.tight_layout()
+                self.configure_figure_save_action(fig_hv, base_name=hv_base_name)
             else:
                 plt.close(fig_hv)
 
@@ -2791,6 +3078,8 @@ class GazdaAppGUI(ttk.Window):
                 )
 
         plt.tight_layout()
+        iv_base_name = "_".join(sorted(all_sns)) if all_sns else "graph"
+        self.configure_figure_save_action(fig, base_name=iv_base_name)
         plt.show()
 
     def on_tree_row_double_click(self, event):
