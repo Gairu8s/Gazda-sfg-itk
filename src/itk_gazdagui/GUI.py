@@ -1,5 +1,6 @@
 import inspect
 import json
+import math
 import os
 import sys
 import subprocess
@@ -31,8 +32,8 @@ def _clean_env():
 def _fonts_supporting_slovak():
     """Vráti množinu rodín fontov, ktoré podľa fontconfigu podporujú slovenčinu."""
     try:
-            out = subprocess.run(["fc-list", ":lang=sk", "family"], capture_output=True,
-                                    text=True, timeout=5, env=_clean_env()).stdout
+        out = subprocess.run(["fc-list", ":lang=sk", "family"], capture_output=True,
+                             text=True, timeout=5, env=_clean_env()).stdout
     except Exception:
         return set()
     fams = set()
@@ -101,6 +102,51 @@ DEFAULT_DATA_FOLDER = os.path.join(BASE_DIR, "data")
 DEFAULT_GRAPHS_FOLDER = os.path.join(os.path.dirname(DEFAULT_DATA_FOLDER), "graphs")
 
 
+# Dynamicky načíta externý Python modul (napr. 'funkcie') z priečinka aplikácie.
+def load_external_module(module_name):
+    module_path = os.path.join(BASE_DIR, f"{module_name}.py")
+    if os.path.exists(module_path):
+        spec = importlib.util.spec_from_file_location(module_name, module_path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+    return None
+
+
+mg = load_external_module("modulegazda")
+fn_module = load_external_module("funkcie")
+
+
+def _default_stat_settings():
+    """Vráti predvolené hodnoty všetkých parametrov metódy stat() za prvými tromi."""
+    if mg is not None and hasattr(mg, "get_extra_stat_params"):
+        return dict(mg.get_extra_stat_params())
+    return {"z": 1.96, "exclude_incomplete": True}
+
+
+def _coerce_to_default_type(val, default_val):
+    if isinstance(default_val, bool):
+        if isinstance(val, bool):
+            return val
+        if isinstance(val, str):
+            return val.strip().lower() in ("1", "true", "yes", "áno", "on")
+        return bool(val)
+    if isinstance(default_val, int):
+        try:
+            return int(float(val))
+        except (TypeError, ValueError):
+            return default_val
+    if isinstance(default_val, float):
+        try:
+            return float(val)
+        except (TypeError, ValueError):
+            return default_val
+    return val if val is not None else default_val
+
+
+EXTRA_STAT_DEFAULTS = _default_stat_settings()
+
+
 # ======================= Nastavenia aplikácie & jazyky (i18n) =======================
 SETTINGS_FILE = os.path.join(BASE_DIR, "settings.json")
 DEFAULT_SETTINGS = {
@@ -109,6 +155,9 @@ DEFAULT_SETTINGS = {
     "dark_mode": True,
     "data_folder": DEFAULT_DATA_FOLDER,
     "graphs_folder": DEFAULT_GRAPHS_FOLDER,
+    "method_aliases": "ion gun = deionization = flushing with N\ndry storage = dry cabinet",
+    "ignored_tests": "",
+    "stat_params": dict(EXTRA_STAT_DEFAULTS),
 }
 
 
@@ -128,12 +177,28 @@ def load_settings():
         settings["language"] = "sk"
     settings["show_label_options"] = bool(settings["show_label_options"])
     settings["dark_mode"] = bool(settings["dark_mode"])
+    if not isinstance(settings["method_aliases"], str):
+        settings["method_aliases"] = DEFAULT_SETTINGS["method_aliases"]
+    if not isinstance(settings["ignored_tests"], str):
+        settings["ignored_tests"] = DEFAULT_SETTINGS["ignored_tests"]
     if not isinstance(settings["data_folder"], str) or not settings["data_folder"].strip():
         settings["data_folder"] = DEFAULT_DATA_FOLDER
     if not isinstance(settings["graphs_folder"], str) or not settings["graphs_folder"].strip():
         settings["graphs_folder"] = os.path.join(
             os.path.dirname(os.path.abspath(settings["data_folder"])), "graphs"
         )
+
+    stat_cfg = dict(EXTRA_STAT_DEFAULTS)
+    raw_stat_cfg = settings.get("stat_params")
+    if isinstance(raw_stat_cfg, dict):
+        # Migrácia starého názvu parametra penalize_incomplete -> exclude_incomplete
+        if "exclude_incomplete" not in raw_stat_cfg and "penalize_incomplete" in raw_stat_cfg:
+            raw_stat_cfg["exclude_incomplete"] = raw_stat_cfg["penalize_incomplete"]
+        for k, default_val in EXTRA_STAT_DEFAULTS.items():
+            if k in raw_stat_cfg:
+                stat_cfg[k] = _coerce_to_default_type(raw_stat_cfg[k], default_val)
+    settings["stat_params"] = stat_cfg
+
     return settings
 
 
@@ -173,6 +238,7 @@ TR = {
     # --- záložky ---
     "tab_file": (" 📄 Json inspector ", " 📄 Json inspector "),
     "tab_folder": (" 📁 Hromadná kontrola ", " 📁 Bulk check "),
+    "tab_stats": (" 📊 Štatistika ", " 📊 Statistics "),
     "tab_functions": (" \u2699\ufe0f Funkcie ", " \u2699\ufe0f Functions "),
     "tab_class": (" 🔍 Class Inspector ", " 🔍 Class Inspector "),
     "tab_about": (" \u2139\ufe0f About ", " \u2139\ufe0f About "),
@@ -462,10 +528,86 @@ TR = {
                        "Show graph label toggles (SN, Date, Status, VBD)"),
     "set_label_hint": ("Prepínače sa zobrazia v záložke Hromadná kontrola pri hromadnom grafe a určujú, čo sa zobrazí v legende.",
                        "The toggles appear in the Bulk check tab next to the bulk graph and control what is shown in the legend."),
+    "set_stat_frame": (" Parametre odhadu (stat) ", " Estimator parameters (stat) "),
+    "set_stat_save": ("💾 Uložiť parametre do JSON", "💾 Save parameters to JSON"),
     "lbl_sn": ("SN", "SN"),
     "lbl_date": ("Dátum", "Date"),
     "lbl_status": ("Stav", "Status"),
     "lbl_vbd": ("VBD", "VBD"),
+
+    # --- záložka Štatistika ---
+    "st_alias_frame": (" 🔗 Ekvivalentné názvy metód & Ignorované testy ", " 🔗 Equivalent method names & Ignored tests "),
+    "st_alias_hint": ("Jedna skupina na riadok, názvy oddeľ znakom = (prvý názov je hlavný). "
+                      "Veľkosť písmen sa ignoruje, riadky začínajúce # sa preskočia.",
+                      "One group per line, separate names with = (the first name is the main one). "
+                      "Case is ignored, lines starting with # are skipped."),
+    "st_ignore_label": ("🚫 Ignorované testy / metódy (názvy oddelené čiarkou alebo novým riadkom):",
+                        "🚫 Ignored tests / methods (names separated by comma or new line):"),
+    "st_alias_save": ("💾 Uložiť a prepočítať", "💾 Save & recalculate"),
+    "st_plot_metrics": ("📊 Graf úspešnosti a pomoci", "📊 Plot success & help graph"),
+    "st_plot_title": ("Porovnanie metrík podľa metódy (s Wilsonovým intervalom spoľahlivosti)",
+                      "Comparison of metrics by method (with Wilson confidence interval)"),
+    "st_leg_success": ("Úspešnosť (vrátane ostalo OK)", "Success rate (incl. stayed OK)"),
+    "st_leg_help": ("Pomoc pri FAILED (hlavná účinnosť)", "Help when FAILED (main efficacy)"),
+    "st_leg_after": ("PASSED po recovery (všetky po)", "PASSED after recovery (all after)"),
+    "st_leg_ci": ("Wilsonov interval (z = {z})", "Wilson interval (z = {z})"),
+    "st_leg_stat": ("Dolný odhad: úspešnosť", "Lower bound: success rate"),
+    "st_leg_stat_help": ("Dolný odhad: pomoc pri FAILED", "Lower bound: help when FAILED"),
+    "st_leg_stat_after": ("Dolný odhad: PASSED po recovery", "Lower bound: PASSED after recovery"),
+    "st_stat_title": ("Dolný Wilsonov odhad (3 metriky) podľa metódy", "Wilson lower bound (3 metrics) by method"),
+    "st_axis_counts": ("{name}\n(celkom: {tot} | neúplné: {inc})", "{name}\n(total: {tot} | incomplete: {inc})"),
+    "st_scope_label": ("Rozsah:", "Scope:"),
+    "st_scope_all": ("Všetky recovery zásahy", "All recovery interventions"),
+    "st_scope_last": ("Len posledný recovery na module", "Only the last recovery per module"),
+    "st_include_hv": ("Zahrnúť HV stability testy ako zásah", "Include HV stability tests as intervention"),
+    "st_hv_name": ("HV stability", "HV stability"),
+    "st_refresh": ("🔄 Prepočítať", "🔄 Recalculate"),
+    "st_result_frame": (" 📈 Výsledky podľa metódy ", " 📈 Results by method "),
+    "st_col_method": ("🧪 Metóda", "🧪 Method"),
+    "st_col_count": ("Počet", "Count"),
+    "st_col_improved": ("✅ Zlepšilo", "✅ Improved"),
+    "st_col_kept": ("🟢 Ostalo OK", "🟢 Stayed OK"),
+    "st_col_worse": ("🔴 Zhoršilo", "🔴 Got worse"),
+    "st_col_still": ("⚪ Stále FAILED", "⚪ Still FAILED"),
+    "st_col_unknown": ("❔ Neúplné dáta", "❔ Incomplete"),
+    "st_col_success": ("🎯 Úspešnosť", "🎯 Success rate"),
+    "st_col_help": ("💊 Pomoc pri FAILED", "💊 Help when FAILED"),
+    "st_col_after_pass": ("📈 PASSED po recovery", "📈 PASSED after recovery"),
+    "st_total": ("Σ Spolu", "Σ Total"),
+    "st_summary": ("📊 Zásahov: {n} | z toho HV stability testov: {h} | Modulov: {m} | Vyhodnotených: {e}",
+                   "📊 Interventions: {n} | of which HV stability tests: {h} | Modules: {m} | Evaluated: {e}"),
+    "st_legend": ("ℹ️ Úspešnosť zahŕňa aj „Ostalo OK“ (moduly OK už pred zásahom). "
+                  "O účinnosti metódy vypovedá najmä „Pomoc pri FAILED“ = zlepšilo / (zlepšilo + stále FAILED). "
+                  "Pozn.: Udalosti nie sú nezávislé a metódy sa nenasadzujú náhodne — ide o popisný prehľad pozorovaní.",
+                  "ℹ️ Success rate also includes 'Stayed OK' (modules already OK before intervention). "
+                  "Method efficacy is best reflected by 'Help when FAILED' = improved / (improved + still FAILED). "
+                  "Note: Events are not independent and methods are not assigned randomly — this is an observational summary."),
+    "st_no_data": ("Žiadne recovery zásahy v načítaných dátach.", "No recovery interventions in the loaded data."),
+    "st_detail_frame": (" 🗂 Detail zásahov vybranej metódy ", " 🗂 Interventions of the selected method "),
+    "st_d_sn": ("Modul (SN)", "Module (SN)"),
+    "st_d_date": ("Dátum zásahu", "Intervention date"),
+    "st_d_method": ("Pôvodný názov metódy", "Original method name"),
+    "st_d_before": ("Test pred", "Test before"),
+    "st_d_after": ("Test po", "Test after"),
+    "st_d_result": ("Výsledok", "Result"),
+    "st_d_file": ("Súbor testu", "Test file"),
+    "st_m_cell": ("📋 Kopírovať túto bunku", "📋 Copy this cell"),
+    "st_m_sn": ("📋 Kopírovať SN", "📋 Copy SN"),
+    "st_m_raw": ("📋 Kopírovať pôvodný názov metódy", "📋 Copy original method name"),
+    "st_m_main": ("📋 Kopírovať hlavný názov metódy", "📋 Copy main method name"),
+    "st_m_file": ("📄 Kopírovať názov súboru", "📄 Copy file name"),
+    "st_m_rows": ("📑 Kopírovať vybrané riadky", "📑 Copy selected rows"),
+    "st_m_open": ("🔍 Otvoriť test v Json inspectore", "🔍 Open test in Json inspector"),
+    "st_m_open_before": ("⏮ Otvoriť test PRED zásahom", "⏮ Open test BEFORE intervention"),
+    "st_m_open_after": ("⏭ Otvoriť test PO zásahu", "⏭ Open test AFTER intervention"),
+    "st_m_method": ("📋 Kopírovať názov metódy", "📋 Copy method name"),
+    "st_copied": ("✔ Skopírované: {v}", "✔ Copied: {v}"),
+    "st_no_file": ("Súbor testu sa nenašiel.", "Test file not found."),
+    "st_res_improved": ("✅ zlepšilo", "✅ improved"),
+    "st_res_kept": ("🟢 ostalo OK", "🟢 stayed OK"),
+    "st_res_worse": ("🔴 zhoršilo", "🔴 got worse"),
+    "st_res_still": ("⚪ stále FAILED", "⚪ still FAILED"),
+    "st_res_unknown": ("❔ neúplné dáta", "❔ incomplete"),
 }
 
 # spätné vyhľadávanie: text (sk aj en) -> kľúč; používa sa pri prepnutí jazyka
@@ -482,21 +624,6 @@ def tr(key, **kw):
         return key
     text = entry[_LANG_IDX.get(LANG, 0)]
     return text.format(**kw) if kw else text
-
-
-# Dynamicky načíta externý Python modul (napr. 'funkcie') z priečinka aplikácie.
-def load_external_module(module_name):
-    module_path = os.path.join(BASE_DIR, f"{module_name}.py")
-    if os.path.exists(module_path):
-        spec = importlib.util.spec_from_file_location(module_name, module_path)
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        return mod
-    return None
-
-
-mg = load_external_module("modulegazda")
-fn_module = load_external_module("funkcie")
 
 
 # Vytvorí klienta itkdb a prihlási používateľa pomocou dvoch prístupových kódov.
@@ -730,6 +857,15 @@ def is_hv_stability_record(data, filename=""):
     return False
 
 
+# Prevedie hodnotu "passed" z JSON-u na True / False / None (neznáme).
+def _to_pass(value):
+    if value is True or str(value).lower() == "true":
+        return True
+    if value is False or str(value).lower() == "false":
+        return False
+    return None
+
+
 # Prevedie zoznam na absolútne hodnoty (záporný prúd sa preklopí do kladnej časti), voliteľne ho prenásobí.
 def _abs_float_list(raw, scale=1.0):
     """Vráti zoznam absolútnych hodnôt (záporný prúd sa preklopí do kladnej časti)."""
@@ -961,6 +1097,10 @@ class GazdaAppGUI(ttk.Window):
         self.notebook.add(self.tab_folder, text=tr("tab_folder"))
         self.setup_folder_tab()
 
+        self.tab_stats = ttk.Frame(self.notebook)
+        self.notebook.add(self.tab_stats, text=tr("tab_stats"))
+        self.setup_stats_tab()
+
         self.tab_functions = ttk.Frame(self.notebook)
         self.notebook.add(self.tab_functions, text=tr("tab_functions"))
         self.setup_functions_tab()
@@ -998,9 +1138,9 @@ class GazdaAppGUI(ttk.Window):
             if sys.platform.startswith("win"):
                 os.startfile(target)
             elif sys.platform == "darwin":
-                subprocess.Popen(["open", target], env=_clean_env())            
+                subprocess.Popen(["open", target], env=_clean_env())
             else:
-                subprocess.Popen(["xdg-open", target], env=_clean_env())       
+                subprocess.Popen(["xdg-open", target], env=_clean_env())
         except Exception as e:
             messagebox.showerror(tr("err_title"), tr("err_open_dir", e=e))
 
@@ -1068,31 +1208,66 @@ class GazdaAppGUI(ttk.Window):
             pass_fg = "#2ee59d"
             fail_bg = "#3d1414"
             fail_fg = "#ff4d4d"
-            unknown_fg = "#aaa"
+            unknown_fg = "#aaaaaa"
+            tree_bg = "#222222"
+            tree_fg = "#ffffff"
+            tree_field_bg = "#222222"
+            tree_sel_bg = "#375a7f"
+            tree_sel_fg = "#ffffff"
+            head_bg = "#303030"
+            head_fg = "#ffffff"
         else:
-            parent_fg = "#0d6efd"
-            pass_bg = "#d1e7dd"
-            pass_fg = "#0f5132"
-            fail_bg = "#f8d7da"
-            fail_fg = "#842029"
-            unknown_fg = "#6c757d"
+            parent_fg = "#0b5ed7"
+            pass_bg = "#e6f4ea"
+            pass_fg = "#137333"
+            fail_bg = "#fce8e6"
+            fail_fg = "#c5221f"
+            unknown_fg = "#5f6368"
+            tree_bg = "#ffffff"
+            tree_fg = "#1f2328"
+            tree_field_bg = "#ffffff"
+            tree_sel_bg = "#cfe2ff"
+            tree_sel_fg = "#052c65"
+            head_bg = "#e9ecef"
+            head_fg = "#212529"
+
+        self.style.configure(
+            "Treeview",
+            background=tree_bg,
+            foreground=tree_fg,
+            fieldbackground=tree_field_bg,
+        )
+        self.style.configure(
+            "Treeview.Heading",
+            background=head_bg,
+            foreground=head_fg,
+            font=(UI_FONT_FAMILY, 9, "bold"),
+        )
+        self.style.map(
+            "Treeview",
+            background=[("selected", tree_sel_bg)],
+            foreground=[("selected", tree_sel_fg)],
+        )
 
         text_widgets = [
             getattr(self, 'file_text', None),
             getattr(self, 'class_info_text', None),
             getattr(self, 'about_text', None),
-            getattr(self, 'fn_desc_text', None)
+            getattr(self, 'fn_desc_text', None),
+            getattr(self, 'stats_alias_text', None),
+            getattr(self, 'stats_ignore_text', None),
         ]
         for widget in text_widgets:
             if widget is not None:
                 widget.config(
                     bg="#1e1e1e" if self.is_dark_mode else "#ffffff",
-                    fg="#ffffff" if self.is_dark_mode else "#000000",
+                    fg="#ffffff" if self.is_dark_mode else "#1f2328",
                     insertbackground="#ffffff" if self.is_dark_mode else "#000000",
-                    selectbackground="#005fb8" if self.is_dark_mode else "#0078d7",
+                    selectbackground="#005fb8" if self.is_dark_mode else "#b6d4fe",
+                    selectforeground="#ffffff" if self.is_dark_mode else "#052c65",
                     relief="flat",
                     highlightthickness=1,
-                    highlightbackground="#333333" if self.is_dark_mode else "#cccccc"
+                    highlightbackground="#333333" if self.is_dark_mode else "#ced4da"
                 )
 
         if hasattr(self, 'tree_folder'):
@@ -1101,8 +1276,16 @@ class GazdaAppGUI(ttk.Window):
             self.tree_folder.tag_configure("failed", background=fail_bg, foreground=fail_fg, font=(UI_FONT_FAMILY, 9, "bold"))
             self.tree_folder.tag_configure("unknown", foreground=unknown_fg)
 
+        if hasattr(self, "tree_stats"):
+            good, mid, bad = (("#2ee59d", "#f0ad4e", "#ff4d4d") if self.is_dark_mode
+                              else ("#137333", "#b06000", "#c5221f"))
+            self.tree_stats.tag_configure("good", foreground=good)
+            self.tree_stats.tag_configure("mid", foreground=mid)
+            self.tree_stats.tag_configure("bad", foreground=bad)
+            self.tree_stats.tag_configure("total", foreground=parent_fg, font=(UI_FONT_FAMILY, 10, "bold"))
+
         if hasattr(self, "about_text"):
-            link_fg = "#66b2ff" if self.is_dark_mode else "#0056b3"
+            link_fg = "#66b2ff" if self.is_dark_mode else "#0a58ca"
             self.about_text.tag_configure("git_link", foreground=link_fg, underline=True)
 
     # Vytvorí kontextové menu tabuľky (kopírovanie SN, názvu a cesty súboru).
@@ -1111,6 +1294,641 @@ class GazdaAppGUI(ttk.Window):
         self.context_menu.add_command(label=tr("ctx_sn"), command=self.copy_selected_sn)
         self.context_menu.add_command(label=tr("ctx_name"), command=self.copy_selected_filename)
         self.context_menu.add_command(label=tr("ctx_path"), command=self.copy_selected_filepath)
+
+    # ======================= Záložka Štatistika =======================
+    STATS_SCOPE_CODES = ["all", "last"]
+    STATS_SCOPE_KEYS = ["st_scope_all", "st_scope_last"]
+    STATS_COL_KEYS = {
+        "method": "st_col_method", "count": "st_col_count", "improved": "st_col_improved",
+        "kept": "st_col_kept", "worse": "st_col_worse", "still": "st_col_still",
+        "unknown": "st_col_unknown", "success": "st_col_success", "help": "st_col_help",
+        "after_pass": "st_col_after_pass",
+    }
+    STATS_DETAIL_KEYS = {
+        "sn": "st_d_sn", "date": "st_d_date", "method": "st_d_method", "file": "st_d_file",
+        "before": "st_d_before", "after": "st_d_after", "result": "st_d_result",
+    }
+
+    # Odhad pre dolný graf v mosaic – deleguje na StatEstimator.stat v modulegazda
+    # a odovzdá registrované parametre zo SETTINGS["stat_params"].
+    @staticmethod
+    def stat(probability, total, incomplete, **kwargs):
+        params = dict(SETTINGS.get("stat_params", {}))
+        params.update(kwargs)
+        if mg is not None and hasattr(mg, "StatEstimator") and hasattr(mg.StatEstimator, "stat"):
+            return mg.StatEstimator.stat(probability, total, incomplete, **params)
+        if mg is not None and callable(getattr(mg, "stat", None)):
+            return mg.stat(probability, total, incomplete, **params)
+
+        if total <= 0:
+            return 0.0
+        exclude_inc = params.get("exclude_incomplete", True)
+        n = max(0, total - incomplete) if exclude_inc else total
+        if n <= 0:
+            return 0.0
+        lower, _ = GazdaAppGUI.wilson_interval(probability, n, z=params.get("z", 1.96))
+        return lower
+
+    # Vráti (lower_pct, upper_pct) – dolnú a hornú hranicu Wilsonovho intervalu v % (0.0 .. 100.0).
+    @staticmethod
+    def wilson_interval(probability, n, z=None):
+        if z is None:
+            z = SETTINGS.get("stat_params", {}).get("z", 1.96)
+        if mg is not None and hasattr(mg, "StatEstimator") and hasattr(mg.StatEstimator, "wilson_interval"):
+            return mg.StatEstimator.wilson_interval(probability, n, z=z)
+
+        if n <= 0:
+            return 0.0, 0.0
+        p = min(max(float(probability), 0.0), 1.0)
+        z_val = float(z)
+        z2 = z_val * z_val
+        denom = 1.0 + z2 / n
+        center = p + z2 / (2.0 * n)
+        margin = z_val * math.sqrt(max(0.0, (p * (1.0 - p) / n) + (z2 / (4.0 * n * n))))
+        lower = max(0.0, (center - margin) / denom) * 100.0
+        upper = min(1.0, (center + margin) / denom) * 100.0
+        return lower, upper
+
+    # Vytvorí záložku Štatistika (ekvivalentné názvy metód, ignorované testy, graf, tabuľka výsledkov, detail zásahov).
+    def setup_stats_tab(self):
+        self._stats_events = []
+        self._stats_plot_rows = []
+
+        alias_frame = ttk.LabelFrame(self.tab_stats, text=tr("st_alias_frame"))
+        alias_frame.pack(fill="x", padx=10, pady=(10, 5))
+
+        ttk.Label(alias_frame, text=tr("st_alias_hint"), justify="left",
+                  wraplength=1000).pack(anchor="w", padx=8, pady=(6, 2))
+
+        self.stats_alias_text = tk.Text(alias_frame, height=3, wrap="word")
+        self.stats_alias_text.pack(fill="x", padx=8, pady=2)
+        self.stats_alias_text.insert("1.0", SETTINGS.get("method_aliases", ""))
+
+        ttk.Label(alias_frame, text=tr("st_ignore_label"), justify="left",
+                  wraplength=1000).pack(anchor="w", padx=8, pady=(4, 2))
+
+        self.stats_ignore_text = tk.Text(alias_frame, height=2, wrap="word")
+        self.stats_ignore_text.pack(fill="x", padx=8, pady=2)
+        self.stats_ignore_text.insert("1.0", SETTINGS.get("ignored_tests", ""))
+        self.stats_ignore_text.bind("<KeyRelease>", lambda e: self.refresh_stats())
+
+        ctrl = ttk.Frame(alias_frame)
+        ctrl.pack(fill="x", padx=8, pady=(6, 8))
+        ttk.Button(ctrl, text=tr("st_alias_save"), bootstyle="success",
+                   command=self.save_aliases_and_refresh).pack(side="left")
+        ttk.Button(ctrl, text=tr("st_plot_metrics"), bootstyle="info",
+                   command=self.plot_stats_metrics).pack(side="left", padx=(8, 0))
+        ttk.Label(ctrl, text=tr("st_scope_label")).pack(side="left", padx=(18, 5))
+        self.stats_scope_combo = ttk.Combobox(
+            ctrl, state="readonly", width=32,
+            values=[tr(k) for k in self.STATS_SCOPE_KEYS])
+        self.stats_scope_combo.current(0)
+        self.stats_scope_combo.pack(side="left")
+        self.stats_scope_combo.bind("<<ComboboxSelected>>", lambda e: self.refresh_stats())
+        ttk.Button(ctrl, text=tr("st_refresh"), bootstyle="outline-primary",
+                   command=self.refresh_stats).pack(side="left", padx=8)
+        self.stats_include_hv_var = tk.BooleanVar(value=True)
+        ttk.Checkbutton(ctrl, text=tr("st_include_hv"), variable=self.stats_include_hv_var,
+                        command=self.refresh_stats).pack(side="left", padx=8)
+
+        self.stats_summary_label = ttk.Label(self.tab_stats, text="", font=(UI_FONT_FAMILY, 10, "bold"))
+        self.stats_summary_label.pack(anchor="w", padx=12, pady=(2, 2))
+
+        res_frame = ttk.LabelFrame(self.tab_stats, text=tr("st_result_frame"))
+        res_frame.pack(fill="both", expand=True, padx=10, pady=5)
+
+        cols = tuple(self.STATS_COL_KEYS)
+        self.tree_stats = ttk.Treeview(res_frame, columns=cols, show="headings", height=8)
+        widths = {"method": 210, "count": 65, "improved": 90, "kept": 95, "worse": 90,
+                  "still": 110, "unknown": 110, "success": 170, "help": 170, "after_pass": 175}
+        for c in cols:
+            self.tree_stats.heading(c, text=tr(self.STATS_COL_KEYS[c]))
+            self.tree_stats.column(c, width=widths[c], minwidth=60, anchor="w" if c == "method" else "center",
+                                   stretch=(c in ("method", "success", "help", "after_pass")))
+        sb = ttk.Scrollbar(res_frame, orient="vertical", command=self.tree_stats.yview)
+        self.tree_stats.configure(yscrollcommand=sb.set)
+        self.tree_stats.pack(side="left", fill="both", expand=True, padx=(8, 0), pady=8)
+        sb.pack(side="right", fill="y", padx=(0, 8), pady=8)
+        self.tree_stats.bind("<<TreeviewSelect>>", self.on_stats_method_selected)
+
+        ttk.Label(self.tab_stats, text=tr("st_legend"), justify="left",
+                  wraplength=1050).pack(anchor="w", padx=12, pady=2)
+
+        det_frame = ttk.LabelFrame(self.tab_stats, text=tr("st_detail_frame"))
+        det_frame.pack(fill="both", expand=True, padx=10, pady=(5, 10))
+        dcols = tuple(self.STATS_DETAIL_KEYS)
+        self.tree_stats_detail = ttk.Treeview(det_frame, columns=dcols, show="headings", height=6,
+                                             selectmode="extended")
+        dwidths = {"sn": 150, "date": 150, "method": 200, "file": 260, "before": 100, "after": 100, "result": 150}
+        for c in dcols:
+            self.tree_stats_detail.heading(c, text=tr(self.STATS_DETAIL_KEYS[c]))
+            self.tree_stats_detail.column(c, width=dwidths[c], minwidth=60, anchor="center")
+        dsb = ttk.Scrollbar(det_frame, orient="vertical", command=self.tree_stats_detail.yview)
+        self.tree_stats_detail.configure(yscrollcommand=dsb.set)
+        self.tree_stats_detail.pack(side="left", fill="both", expand=True, padx=(8, 0), pady=8)
+        dsb.pack(side="right", fill="y", padx=(0, 8), pady=8)
+
+        # kopírovanie a otvorenie testu v Json inspectore
+        self._stats_detail_map = {}
+        self._stats_click_col = None
+        self.stats_copy_label = ttk.Label(self.tab_stats, text="", bootstyle="success")
+        self.stats_copy_label.pack(anchor="w", padx=12, pady=(0, 6))
+
+        self.stats_detail_menu = tk.Menu(self, tearoff=0)
+        for key, cmd in (("st_m_cell", self.stats_copy_cell), ("st_m_sn", self.stats_copy_sn),
+                         ("st_m_raw", self.stats_copy_raw_method), ("st_m_main", self.stats_copy_main_method),
+                         ("st_m_file", self.stats_copy_file), ("st_m_rows", self.stats_copy_detail_rows)):
+            self.stats_detail_menu.add_command(label=tr(key), command=cmd)
+        self.stats_detail_menu.add_separator()
+        for key, which in (("st_m_open", "path"), ("st_m_open_before", "before_path"),
+                           ("st_m_open_after", "after_path")):
+            self.stats_detail_menu.add_command(label=tr(key), command=lambda w=which: self.stats_open_selected(w))
+
+        self.stats_method_menu = tk.Menu(self, tearoff=0)
+        self.stats_method_menu.add_command(label=tr("st_m_method"), command=self.stats_copy_method_rows)
+        self.stats_method_menu.add_command(label=tr("st_m_rows"), command=self.stats_copy_method_table)
+
+        self.tree_stats_detail.bind("<Button-3>", self.stats_detail_context)
+        self.tree_stats_detail.bind("<Double-1>", lambda e: self.stats_open_selected("path"))
+        self.tree_stats_detail.bind("<Control-c>", lambda e: self.stats_copy_detail_rows())
+        self.tree_stats_detail.bind("<Control-a>", lambda e: (self.tree_stats_detail.selection_set(
+            self.tree_stats_detail.get_children()), "break")[1])
+        self.tree_stats.bind("<Button-3>", self.stats_method_context)
+        self.tree_stats.bind("<Control-c>", lambda e: self.stats_copy_method_rows())
+
+    # Vráti množinu normalizovaných názvov ignorovaných testov / metód.
+    def _get_ignored_tests(self):
+        raw = self.stats_ignore_text.get("1.0", "end-1c") if hasattr(self, "stats_ignore_text") else SETTINGS.get("ignored_tests", "")
+        ignored = set()
+        for line in raw.splitlines():
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            for part in line.split(","):
+                norm = self._norm_method(part)
+                if norm:
+                    ignored.add(norm)
+        return ignored
+
+    # Zistí, či je záznam testu (alebo metódy) zaradený medzi ignorované položky.
+    def _is_ignored_record(self, rec, ignored_set, mapping=None):
+        if not ignored_set:
+            return False
+        raw_method = tr("st_hv_name") if rec.get("is_hv_stability") else (rec.get("method") or "")
+        canon_method = mapping.get(self._norm_method(raw_method), raw_method) if (mapping and raw_method) else raw_method
+        candidates = [
+            rec.get("test_type"),
+            rec.get("tt_code"),
+            rec.get("tt_name"),
+            rec.get("filename"),
+            raw_method,
+            canon_method,
+        ]
+        for cand in candidates:
+            if cand:
+                norm = self._norm_method(cand)
+                if norm in ignored_set or any(ign in norm for ign in ignored_set):
+                    return True
+        return False
+
+    # Uloží ekvivalentné názvy metód a ignorované testy do settings.json a prepočíta štatistiku.
+    def save_aliases_and_refresh(self):
+        SETTINGS["method_aliases"] = self.stats_alias_text.get("1.0", "end-1c").strip()
+        if hasattr(self, "stats_ignore_text"):
+            SETTINGS["ignored_tests"] = self.stats_ignore_text.get("1.0", "end-1c").strip()
+        save_settings(SETTINGS)
+        self.refresh_stats()
+
+    # Zjednotí názov metódy na porovnávanie (malé písmená, jedna medzera medzi slovami).
+    @staticmethod
+    def _norm_method(name):
+        return " ".join(str(name).lower().split())
+
+    # Z textu "a = b = c" (jedna skupina na riadok) vytvorí slovník {normalizovaný názov: hlavný názov}.
+    def _parse_method_aliases(self, text):
+        mapping = {}
+        for line in text.splitlines():
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            names = [n.strip() for n in line.split("=") if n.strip()]
+            for n in names:
+                mapping[self._norm_method(n)] = names[0]
+        return mapping
+
+    # Vyhodnotí každý recovery zásah: porovná najbližší test pred ním a po ňom (I-V / HV stability).
+    # Vráti (zoznam zásahov, počet modulov s recovery, počet HV stability testov).
+    def compute_method_statistics(self, scope="all"):
+        mapping = self._parse_method_aliases(self.stats_alias_text.get("1.0", "end-1c"))
+        ignored = self._get_ignored_tests()
+        events, modules, hv_count = [], set(), 0
+
+        include_hv = self.stats_include_hv_var.get()
+        hv_name = tr("st_hv_name")
+
+        for sn, records in self.raw_folder_data.items():
+            recs = [r for r in records if not self._is_ignored_record(r, ignored, mapping)]
+            recs = sorted(recs, key=lambda r: r["date_dt"])
+            hv_tests = [r for r in recs if r.get("is_hv_stability")]
+            hv_count += len(hv_tests)
+            recoveries = [r for r in recs if r.get("is_recovery")]
+            interventions = [(r, False) for r in recoveries]
+            if include_hv:
+                interventions += [(r, True) for r in hv_tests]
+            if not interventions:
+                continue
+            modules.add(sn)
+            refs = [r for r in recs if not r.get("is_recovery") and _to_pass(r["passed"]) is not None]
+            if scope == "last":
+                last = {}
+                for item in sorted(interventions, key=lambda x: x[0]["date_dt"]):
+                    last[item[1]] = item
+                interventions = list(last.values())
+
+            for rv, is_hv in interventions:
+                raw = hv_name if is_hv else (rv.get("method") or "N/A")
+                norm = self._norm_method(raw)
+                canon = mapping.get(norm, raw)
+                if self._norm_method(canon) in ignored or any(ign in self._norm_method(canon) for ign in ignored):
+                    continue
+                others = [r for r in refs if r["full_path"] != rv["full_path"]]
+                before = [r for r in others if r["date_dt"] < rv["date_dt"]]
+                after = [r for r in others if r["date_dt"] > rv["date_dt"]]
+                b = _to_pass(before[-1]["passed"]) if before else None
+                a = _to_pass(after[0]["passed"]) if after else None
+
+                if a is None or b is None:
+                    outcome = "unknown"
+                elif not b and a:
+                    outcome = "improved"
+                elif b and a:
+                    outcome = "kept"
+                elif b and not a:
+                    outcome = "worse"
+                else:
+                    outcome = "still"
+
+                events.append({
+                    "key": self._norm_method(canon), "method": canon, "raw": raw, "sn": sn,
+                    "date": rv["date"], "before": b, "after": a, "outcome": outcome,
+                    "file": rv["filename"], "path": rv["full_path"],
+                    "before_path": before[-1]["full_path"] if before else None,
+                    "after_path": after[0]["full_path"] if after else None,
+                })
+        return events, len(modules), hv_count
+
+    # Prepočíta a vykreslí tabuľku štatistiky podľa metód.
+    def refresh_stats(self):
+        if not hasattr(self, "tree_stats"):
+            return
+        scope_i = self.stats_scope_combo.current()
+        scope = self.STATS_SCOPE_CODES[scope_i] if 0 <= scope_i < len(self.STATS_SCOPE_CODES) else "all"
+        events, n_modules, hv_count = self.compute_method_statistics(scope)
+        self._stats_events = events
+        self._stats_plot_rows = []
+
+        for item in self.tree_stats.get_children():
+            self.tree_stats.delete(item)
+        for item in self.tree_stats_detail.get_children():
+            self.tree_stats_detail.delete(item)
+
+        evaluated = sum(1 for e in events if e["outcome"] != "unknown")
+        self.stats_summary_label.config(
+            text=tr("st_summary", n=len(events), h=hv_count, m=n_modules, e=evaluated))
+
+        if not events:
+            self.tree_stats.insert("", "end", values=(tr("st_no_data"),) + ("",) * 9)
+            return
+
+        groups = {}
+        for e in events:
+            g = groups.setdefault(e["key"], {"name": e["method"], "ev": []})
+            g["ev"].append(e)
+
+        def stats_row(name, evs):
+            cnt = {k: sum(1 for e in evs if e["outcome"] == k)
+                   for k in ("improved", "kept", "worse", "still", "unknown")}
+            ok_total = cnt["improved"] + cnt["kept"] + cnt["worse"] + cnt["still"]
+            success = (cnt["improved"] + cnt["kept"]) / ok_total * 100 if ok_total else None
+            failed_before = cnt["improved"] + cnt["still"]
+            help_pct = cnt["improved"] / failed_before * 100 if failed_before else None
+
+            after_tests = [e["after"] for e in evs if e["after"] is not None]
+            after_passed = sum(1 for v in after_tests if v is True)
+            after_pass_pct = (after_passed / len(after_tests) * 100) if after_tests else None
+
+            def bar(p):
+                if p is None:
+                    return "–"
+                n = int(round(p / 10))
+                return f"{'█' * n}{'░' * (10 - n)} {p:.0f}%"
+
+            tag = "total" if name is None else (
+                "" if success is None else "good" if success >= 70 else "mid" if success >= 40 else "bad")
+            row_vals = (
+                name if name is not None else tr("st_total"),
+                len(evs), cnt["improved"], cnt["kept"], cnt["worse"], cnt["still"], cnt["unknown"],
+                bar(success), bar(help_pct), bar(after_pass_pct)
+            )
+            return row_vals, tag, {
+                "name": name if name is not None else tr("st_total"),
+                "total_count": len(evs),
+                "after_count": len(after_tests),
+                "incomplete_count": cnt["unknown"],
+                "success": success,            # None ak chýbajú dáta (ok_total == 0)
+                "help": help_pct,              # None ak chýbajú dáta (failed_before == 0)
+                "after_pass": after_pass_pct,  # None ak chýbajú dáta (len(after_tests) == 0)
+                "failed_before_count": failed_before,
+                "eval_count": ok_total,
+            }
+
+        for key, g in sorted(groups.items(), key=lambda kv: -len(kv[1]["ev"])):
+            values, tag, metric_info = stats_row(g["name"], g["ev"])
+            self._stats_plot_rows.append(metric_info)
+            self.tree_stats.insert("", "end", iid=key, values=values, tags=(tag,))
+        values, tag, total_metric = stats_row(None, events)
+        self._stats_plot_rows.append(total_metric)
+        self.tree_stats.insert("", "end", iid="__total__", values=values, tags=(tag,))
+
+    # Vykreslí cez subplot_mosaic dva grafy pod sebou:
+    # - "top": 3 metriky s Wilsonovým intervalom spoľahlivosti (dolná aj horná hranica ako chybové úsečky)
+    #          a označením "n/a" namiesto 0 % pri chýbajúcich dátach (None)
+    # - "stat": dolný Wilsonov odhad cez metódu self.stat() (taktiež s "n/a" pri None)
+    def plot_stats_metrics(self):
+        if not self._stats_plot_rows:
+            messagebox.showwarning(tr("warn_title"), tr("st_no_data"))
+            return
+        try:
+            import matplotlib.pyplot as plt
+            import numpy as np
+        except ImportError:
+            messagebox.showerror(tr("err_library"), tr("msg_matplotlib"))
+            return
+
+        plt.close("all")
+        grid_alpha = self._apply_plot_style()
+        z_val = float(SETTINGS.get("stat_params", {}).get("z", 1.96))
+
+        labels = [
+            tr("st_axis_counts", name=r["name"], tot=r["total_count"], inc=r["incomplete_count"])
+            for r in self._stats_plot_rows
+        ]
+
+        # Vráti (hodnoty_na_vykreslenie, maska_platných, yerr_dolná, yerr_horná, dolný_odhad_stat)
+        def prepare_series(val_key, count_key):
+            heights = []
+            valid_mask = []
+            err_low = []
+            err_high = []
+            stat_heights = []
+
+            for r in self._stats_plot_rows:
+                raw_pct = r[val_key]
+                n_eff = r[count_key]
+                if raw_pct is None or n_eff <= 0:
+                    heights.append(0.0)
+                    valid_mask.append(False)
+                    err_low.append(0.0)
+                    err_high.append(0.0)
+                    stat_heights.append(0.0)
+                else:
+                    heights.append(raw_pct)
+                    valid_mask.append(True)
+                    lo, hi = self.wilson_interval(raw_pct / 100.0, n_eff, z=z_val)
+                    err_low.append(max(0.0, raw_pct - lo))
+                    err_high.append(max(0.0, hi - raw_pct))
+                    stat_heights.append(
+                        self.stat(probability=raw_pct / 100.0, total=n_eff, incomplete=0)
+                    )
+            return heights, valid_mask, [err_low, err_high], stat_heights
+
+        s_vals, s_valid, s_err, stat_s_vals = prepare_series("success", "eval_count")
+        h_vals, h_valid, h_err, stat_h_vals = prepare_series("help", "failed_before_count")
+        a_vals, a_valid, a_err, stat_a_vals = prepare_series("after_pass", "after_count")
+
+        x = np.arange(len(labels))
+        width = 0.26
+
+        cb_colors = ("#0072B2", "#E69F00", "#009E73")
+        stat_colors = ("#56B4E9", "#F0E442", "#CC79A7")
+        hatches = ("", "//", "..")
+        stat_hatches = ("xx", "\\\\", "++")
+        edge_col = "#ffffff" if self.is_dark_mode else "#1f2328"
+        err_col = "#ffffff" if self.is_dark_mode else "#111111"
+        na_col = "#bbbbbb" if self.is_dark_mode else "#666666"
+        sep_color = "#888888" if self.is_dark_mode else "#9aa0a6"
+        figsize = (max(11, len(labels) * 1.6), 9.8)
+
+        fig, axes = plt.subplot_mosaic([["top"], ["stat"]], figsize=figsize, sharex=True)
+        ax = axes["top"]
+        ax_stat = axes["stat"]
+
+        def draw_bar_group(target_ax, x_pos, vals, valid_mask, label, color, hatch, yerr=None, fmt="{:.0f}%"):
+            bars = target_ax.bar(
+                x_pos, vals, width,
+                label=label,
+                color=color, edgecolor=edge_col, linewidth=0.8, hatch=hatch
+            )
+            if yerr is not None:
+                valid_x = [xp for xp, ok in zip(x_pos, valid_mask) if ok]
+                valid_y = [v for v, ok in zip(vals, valid_mask) if ok]
+                valid_lo = [lo for lo, ok in zip(yerr[0], valid_mask) if ok]
+                valid_hi = [hi for hi, ok in zip(yerr[1], valid_mask) if ok]
+                if valid_x:
+                    target_ax.errorbar(
+                        valid_x, valid_y,
+                        yerr=[valid_lo, valid_hi],
+                        fmt="none", ecolor=err_col, elinewidth=1.3, capsize=3.5, capthick=1.2, zorder=4
+                    )
+
+            for idx, (rect, ok) in enumerate(zip(bars, valid_mask)):
+                cx = rect.get_x() + rect.get_width() / 2
+                if not ok:
+                    rect.set_alpha(0.0)
+                    target_ax.annotate(
+                        "n/a",
+                        xy=(cx, 1.5),
+                        ha="center", va="bottom", fontsize=7.5, style="italic", color=na_col
+                    )
+                else:
+                    h = rect.get_height()
+                    top_y = h + (yerr[1][idx] if yerr is not None else 0.0)
+                    target_ax.annotate(
+                        fmt.format(h),
+                        xy=(cx, top_y),
+                        xytext=(0, 3),
+                        textcoords="offset points",
+                        ha="center", va="bottom", fontsize=8, fontweight="bold"
+                    )
+            return bars
+
+        # --- Horný graf (3 metriky + Wilsonove chybové úsečky) ---
+        draw_bar_group(ax, x - width, s_vals, s_valid, tr("st_leg_success"),
+                       cb_colors[0], hatches[0], yerr=s_err, fmt="{:.0f}%")
+        draw_bar_group(ax, x, h_vals, h_valid, tr("st_leg_help"),
+                       cb_colors[1], hatches[1], yerr=h_err, fmt="{:.0f}%")
+        draw_bar_group(ax, x + width, a_vals, a_valid, tr("st_leg_after"),
+                       cb_colors[2], hatches[2], yerr=a_err, fmt="{:.0f}%")
+
+        # fiktívny prvok do legendy pre vysvetlenie chybových úsečiek
+        ax.errorbar([], [], yerr=[[1], [1]], fmt="none", ecolor=err_col,
+                    elinewidth=1.3, capsize=3.5, label=tr("st_leg_ci", z=f"{z_val:g}"))
+
+        for i in range(len(labels) - 1):
+            ax.axvline(x=i + 0.5, color=sep_color, linestyle="-", linewidth=1.1, alpha=0.65)
+
+        ax.set_title(tr("st_plot_title"), fontsize=13, fontweight="bold", pad=12)
+        ax.set_ylabel("[%]")
+        ax.set_ylim(0, 118)
+        ax.set_xlim(-0.55, len(labels) - 0.45)
+        ax.grid(True, axis="y", linestyle="--", alpha=grid_alpha)
+        ax.legend(loc="best", frameon=True, fontsize=8.5)
+
+        # --- Dolný mosaic graf (dolný Wilsonov odhad cez stat()) ---
+        draw_bar_group(ax_stat, x - width, stat_s_vals, s_valid, tr("st_leg_stat"),
+                       stat_colors[0], stat_hatches[0], fmt="{:.1f}%")
+        draw_bar_group(ax_stat, x, stat_h_vals, h_valid, tr("st_leg_stat_help"),
+                       stat_colors[1], stat_hatches[1], fmt="{:.1f}%")
+        draw_bar_group(ax_stat, x + width, stat_a_vals, a_valid, tr("st_leg_stat_after"),
+                       stat_colors[2], stat_hatches[2], fmt="{:.1f}%")
+
+        for i in range(len(labels) - 1):
+            ax_stat.axvline(x=i + 0.5, color=sep_color, linestyle="-", linewidth=1.1, alpha=0.65)
+
+        all_stat = stat_s_vals + stat_h_vals + stat_a_vals
+        ax_stat.set_title(tr("st_stat_title"), fontsize=11, fontweight="bold", pad=10)
+        ax_stat.set_ylabel("[%]")
+        ax_stat.set_ylim(0, max(114.0, (max(all_stat) * 1.18) if all_stat else 114.0))
+        ax_stat.set_xticks(x)
+        ax_stat.set_xticklabels(labels, rotation=15, ha="right", fontsize=9)
+        ax_stat.grid(True, axis="y", linestyle="--", alpha=grid_alpha)
+        ax_stat.legend(loc="best", frameon=True, fontsize=8.5)
+
+        fig.tight_layout()
+        self.configure_figure_save_action(fig, base_name="statistics_metrics")
+        plt.show()
+
+    # Po kliknutí na metódu zobrazí zoznam jej zásahov (modul, dátum, test pred/po, výsledok).
+    def on_stats_method_selected(self, event=None):
+        for item in self.tree_stats_detail.get_children():
+            self.tree_stats_detail.delete(item)
+        sel = self.tree_stats.selection()
+        if not sel:
+            return
+        key = sel[0]
+        evs = self._stats_events if key == "__total__" else [e for e in self._stats_events if e["key"] == key]
+
+        def state(v):
+            return "—" if v is None else ("PASSED" if v else "FAILED")
+
+        self._stats_detail_map = {}
+        for e in sorted(evs, key=lambda x: (x["sn"], x["date"])):
+            iid = self.tree_stats_detail.insert("", "end", values=(
+                e["sn"], e["date"], e["raw"], e["file"], state(e["before"]), state(e["after"]),
+                tr("st_res_" + e["outcome"])))
+            self._stats_detail_map[iid] = e
+
+    # Skopíruje text do schránky a krátko ho ukáže pod tabuľkou (bez rušivého okna).
+    def _stats_to_clipboard(self, text):
+        if not text:
+            return
+        self.clipboard_clear()
+        self.clipboard_append(text)
+        shown = text.replace("\n", " ⏎ ").replace("\t", " | ")
+        if len(shown) > 90:
+            shown = shown[:87] + "..."
+        self.stats_copy_label.config(text=tr("st_copied", v=shown))
+        self.after(4000, lambda: self.stats_copy_label.config(text=""))
+
+    # Vráti zásahy vybrané v detailnej tabuľke.
+    def _stats_selected_events(self):
+        return [self._stats_detail_map[i] for i in self.tree_stats_detail.selection()
+                if i in self._stats_detail_map]
+
+    # Pravý klik v detaile: vyberie riadok a zapamätá si stĺpec, na ktorý sa kliklo.
+    def stats_detail_context(self, event):
+        row = self.tree_stats_detail.identify_row(event.y)
+        if not row:
+            return
+        if row not in self.tree_stats_detail.selection():
+            self.tree_stats_detail.selection_set(row)
+        self._stats_click_col = self.tree_stats_detail.identify_column(event.x)
+        self.stats_detail_menu.post(event.x_root, event.y_root)
+
+    def stats_copy_cell(self):
+        rows = self.tree_stats_detail.selection()
+        if not rows or not self._stats_click_col:
+            return
+        idx = int(self._stats_click_col.replace("#", "")) - 1
+        vals = [str(self.tree_stats_detail.item(r, "values")[idx]) for r in rows]
+        self._stats_to_clipboard("\n".join(vals))
+
+    def stats_copy_sn(self):
+        self._stats_to_clipboard("\n".join(dict.fromkeys(e["sn"] for e in self._stats_selected_events())))
+
+    def stats_copy_raw_method(self):
+        self._stats_to_clipboard("\n".join(dict.fromkeys(e["raw"] for e in self._stats_selected_events())))
+
+    def stats_copy_main_method(self):
+        self._stats_to_clipboard("\n".join(dict.fromkeys(e["method"] for e in self._stats_selected_events())))
+
+    def stats_copy_file(self):
+        self._stats_to_clipboard("\n".join(e["file"] for e in self._stats_selected_events()))
+
+    # Skopíruje vybrané riadky detailu ako text oddelený tabulátormi (vložiteľné do Excelu).
+    def stats_copy_detail_rows(self):
+        rows = self.tree_stats_detail.selection()
+        self._stats_to_clipboard("\n".join(
+            "\t".join(str(v) for v in self.tree_stats_detail.item(r, "values")) for r in rows))
+
+    # Otvorí vybraný test (recovery / pred / po) v záložke Json inspector.
+    def stats_open_selected(self, which="path"):
+        evs = self._stats_selected_events()
+        if not evs:
+            return
+        path = evs[0].get(which)
+        if not path or not os.path.exists(path):
+            messagebox.showwarning(tr("warn_title"), tr("st_no_file"))
+            return
+        self.file_path_var.set(path)
+        self.load_json_file()
+        self.notebook.select(self.tab_file)
+
+    # Pravý klik v tabuľke metód.
+    def stats_method_context(self, event):
+        row = self.tree_stats.identify_row(event.y)
+        if not row:
+            return
+        if row not in self.tree_stats.selection():
+            self.tree_stats.selection_set(row)
+        self.stats_method_menu.post(event.x_root, event.y_root)
+
+    def stats_copy_method_rows(self):
+        names = [str(self.tree_stats.item(r, "values")[0]) for r in self.tree_stats.selection()
+                 if r != "__total__"]
+        self._stats_to_clipboard("\n".join(names))
+
+    def stats_copy_method_table(self):
+        self._stats_to_clipboard("\n".join(
+            "\t".join(str(v) for v in self.tree_stats.item(r, "values")) for r in self.tree_stats.selection()))
+
+    # Prepíše hlavičky a rozbaľovací zoznam záložky Štatistika po zmene jazyka.
+    def retranslate_stats(self):
+        if not hasattr(self, "tree_stats"):
+            return
+        for c, k in self.STATS_COL_KEYS.items():
+            self.tree_stats.heading(c, text=tr(k))
+        for c, k in self.STATS_DETAIL_KEYS.items():
+            self.tree_stats_detail.heading(c, text=tr(k))
+        for i, key in enumerate(("st_m_cell", "st_m_sn", "st_m_raw", "st_m_main", "st_m_file", "st_m_rows")):
+            self.stats_detail_menu.entryconfigure(i, label=tr(key))
+        for i, key in enumerate(("st_m_open", "st_m_open_before", "st_m_open_after")):
+            self.stats_detail_menu.entryconfigure(i + 7, label=tr(key))
+        self.stats_method_menu.entryconfigure(0, label=tr("st_m_method"))
+        self.stats_method_menu.entryconfigure(1, label=tr("st_m_rows"))
+        idx = max(self.stats_scope_combo.current(), 0)
+        self.stats_scope_combo.configure(values=[tr(k) for k in self.STATS_SCOPE_KEYS])
+        self.stats_scope_combo.current(idx)
 
     # Vytvorí záložku Json inspector (výber súboru, sekcie, tlačidlo grafu a voľby HV stability).
     def setup_file_tab(self):
@@ -1375,7 +2193,7 @@ class GazdaAppGUI(ttk.Window):
     def _apply_plot_style(self):
         import matplotlib.pyplot as plt
         plt.style.use("dark_background" if self.is_dark_mode else "default")
-        return 0.3 if self.is_dark_mode else 0.6
+        return 0.3 if self.is_dark_mode else 0.5
 
     # Zistí, či záznam HV stability obsahuje aspoň jednu z práve zvolených kriviek (CURRENT / CURRENT_RMS).
     def _hv_has_data(self, hv):
@@ -1472,8 +2290,8 @@ class GazdaAppGUI(ttk.Window):
         plt.close("all")
         grid_alpha = self._apply_plot_style()
         dark = self.is_dark_mode
-        line_color = "#3399ff" if dark else "#0066cc"
-        vbd_color = "#ff4d4d" if dark else "crimson"
+        line_color = "#3399ff" if dark else "#0056b3"
+        vbd_color = "#ff4d4d" if dark else "#c5221f"
 
         fig, ax = plt.subplots(figsize=(9, 6))
         ax.plot(
@@ -1488,10 +2306,10 @@ class GazdaAppGUI(ttk.Window):
             y_max = max(current_vals) if current_vals else 0
             ax.text(vbd_val, y_max * 0.5, f'  VBD = {vbd_val} V', color=vbd_color,
                     fontweight='bold', verticalalignment='center')
-            props = dict(boxstyle='round,pad=0.5', facecolor="#222222" if dark else "white",
-                         edgecolor="#555555" if dark else "gray", alpha=0.85)
+            props = dict(boxstyle='round,pad=0.5', facecolor="#222222" if dark else "#f8f9fa",
+                         edgecolor="#555555" if dark else "#adb5bd", alpha=0.9)
             ax.text(0.04, 0.92, f"VBD: {vbd_val} V", transform=ax.transAxes, fontsize=10, fontweight='bold',
-                    color="white" if dark else "black", verticalalignment='top', bbox=props)
+                    color="white" if dark else "#212529", verticalalignment='top', bbox=props)
 
         ax.set_title(tr("plot_iv_title"), fontsize=13, fontweight='bold', pad=12)
         ax.set_xlabel(xlabel, fontsize=10)
@@ -2044,7 +2862,7 @@ class GazdaAppGUI(ttk.Window):
 
     # ------------------------------------------------------------------ Nastavenia & jazyk
 
-    # Vytvorí záložku Nastavenia (jazyk, priečinky, režim, voľby popisov grafu).
+    # Vytvorí záložku Nastavenia (jazyk, priečinky, režim, voľby popisov grafu a parametre stat).
     def setup_settings_tab(self):
         # 1. Jazyk & Farebný režim (Dark / Light)
         lang_frame = ttk.LabelFrame(self.tab_settings, text=tr("set_lang_frame"), padding=15)
@@ -2152,6 +2970,47 @@ class GazdaAppGUI(ttk.Window):
             wraplength=900,
             justify="left"
         ).pack(anchor="w", padx=5, pady=(0, 5))
+
+        # 5. Parametre odhadu (stat) registrované za prvými tromi argumentmi
+        stat_frame = ttk.LabelFrame(self.tab_settings, text=tr("set_stat_frame"), padding=15)
+        stat_frame.pack(fill="x", padx=10, pady=10)
+
+        self.stat_param_vars = {}
+        stat_values = SETTINGS.get("stat_params", {})
+
+        for row_idx, (param_name, default_val) in enumerate(EXTRA_STAT_DEFAULTS.items()):
+            current_val = stat_values.get(param_name, default_val)
+            ttk.Label(stat_frame, text=f"{param_name}:").grid(row=row_idx, column=0, sticky="w", padx=5, pady=4)
+
+            if isinstance(default_val, bool):
+                var = tk.BooleanVar(value=bool(current_val))
+                ttk.Checkbutton(stat_frame, variable=var, bootstyle="square-toggle").grid(
+                    row=row_idx, column=1, sticky="w", padx=5, pady=4
+                )
+            else:
+                var = tk.StringVar(value=str(current_val))
+                entry = ttk.Entry(stat_frame, textvariable=var, width=20)
+                entry.grid(row=row_idx, column=1, sticky="w", padx=5, pady=4)
+                entry.bind("<Return>", lambda e: self.on_stat_params_saved())
+
+            self.stat_param_vars[param_name] = (var, default_val)
+
+        ttk.Button(
+            stat_frame,
+            text=tr("set_stat_save"),
+            command=self.on_stat_params_saved,
+            bootstyle="success"
+        ).grid(row=len(EXTRA_STAT_DEFAULTS), column=1, sticky="w", padx=5, pady=(8, 2))
+
+    # Uloží upravené parametre funkcie stat() do settings.json a prepočíta štatistiku.
+    def on_stat_params_saved(self):
+        updated = {}
+        for name, (var, default_val) in getattr(self, "stat_param_vars", {}).items():
+            updated[name] = _coerce_to_default_type(var.get(), default_val)
+        SETTINGS["stat_params"] = updated
+        save_settings(SETTINGS)
+        if hasattr(self, "refresh_stats"):
+            self.refresh_stats()
 
     # Uloží novú cestu k priečinku s dátami a znovu ho prehľadá.
     def on_data_folder_changed(self):
@@ -2293,6 +3152,9 @@ class GazdaAppGUI(ttk.Window):
         for col, key in headings.items():
             self.tree_folder.heading(col, text=tr(key))
 
+        # záložka Štatistika
+        self.retranslate_stats()
+
         # dynamický obsah
         self.fill_about_text()
         self.update_test_status()
@@ -2349,6 +3211,7 @@ class GazdaAppGUI(ttk.Window):
 
         if not os.path.exists(folder_path):
             self.refresh_tree_display()
+            self.refresh_stats()
             msg = tr("err_folder_missing", p=folder_path)
             self.stats_label.config(text=msg, bootstyle="danger")
             self._update_settings_data_count(status_msg=msg)
@@ -2358,6 +3221,7 @@ class GazdaAppGUI(ttk.Window):
 
         if not json_files:
             self.refresh_tree_display()
+            self.refresh_stats()
             msg = tr("err_no_json", p=folder_path)
             self.stats_label.config(text=msg, bootstyle="warning")
             self._update_settings_data_count(0, 0)
@@ -2373,6 +3237,8 @@ class GazdaAppGUI(ttk.Window):
             passed_status = None
             serial_number = None
             is_hv_stab = False
+            method_val = None
+            is_recovery = False
 
             try:
                 with open(full_path, "r", encoding="utf-8") as f:
@@ -2404,6 +3270,25 @@ class GazdaAppGUI(ttk.Window):
                     date_display, date_dt = parse_date(raw_date)
                     passed_status = data.get("passed")
 
+                    # METHOD z results (zoznam {"code": "METHOD", "value": ...} alebo slovník)
+                    res = data.get("results")
+                    if isinstance(res, list):
+                        for item in res:
+                            if isinstance(item, dict) and str(item.get("code", "")).upper() == "METHOD":
+                                method_val = item.get("value")
+                    elif isinstance(res, dict):
+                        for k, v in res.items():
+                            if str(k).upper() == "METHOD":
+                                method_val = v
+                    if method_val is not None:
+                        method_val = str(method_val).strip() or None
+                    is_recovery = (not is_hv_stab) and (
+                        method_val is not None
+                        or "recovery" in tt_code.lower()
+                        or "recovery" in tt_name.lower()
+                        or "recovery" in filename.lower()
+                    )
+
             except Exception:
                 serial_number = filename.split("_")[0] if "_" in filename else tr("load_error_module")
                 test_type_str = tr("file_error")
@@ -2421,7 +3306,9 @@ class GazdaAppGUI(ttk.Window):
                 "date_dt": date_dt,
                 "passed": passed_status,
                 "sn": serial_number,
-                "is_hv_stability": is_hv_stab
+                "is_hv_stability": is_hv_stab,
+                "method": method_val,
+                "is_recovery": is_recovery
             }
 
             if serial_number not in self.raw_folder_data:
@@ -2430,6 +3317,7 @@ class GazdaAppGUI(ttk.Window):
 
         self._update_settings_data_count(len(json_files), len(self.raw_folder_data))
         self.refresh_tree_display()
+        self.refresh_stats()
 
     # Prekreslí tabuľku testov podľa vyhľadávania, filtrov a zoradenia (zoskupené podľa modulu).
     def refresh_tree_display(self):
@@ -2887,8 +3775,8 @@ class GazdaAppGUI(ttk.Window):
         dark = self.is_dark_mode
         connect_pts = self.plot_connect_iv_var.get()
         markers = ['o', 's', 'D', '^', 'v', '<', '>', 'p', '*', 'h', 'H', '+', 'x', '|', '_']
-        event_color = "darkorange" if dark else "#fd7e14"
-        arrow_color = "orange" if dark else "darkorange"
+        event_color = "darkorange" if dark else "#d95f02"
+        arrow_color = "orange" if dark else "#d95f02"
 
         iv_curves.sort(key=lambda c: c["date_dt"], reverse=True)
 
@@ -2905,16 +3793,16 @@ class GazdaAppGUI(ttk.Window):
 
             ok = curve["passed"] is True or str(curve["passed"]).lower() == "true"
             if ok:
-                color = "#2ee59d" if dark else "#198754"
+                color = "#2ee59d" if dark else "#137333"
             else:
-                color = "#ff4d4d" if dark else "#dc3545"
+                color = "#ff4d4d" if dark else "#c5221f"
             label = self._build_label(curve, show_sn, with_vbd=True) or curve["filename"]
             legend_items.append((curve["date_dt"], line, label, color))
 
         # udalosti sa musia spracovať pred legendou (pri nulovom posune menia svoj popis)
         shifts = self._match_event_shifts(events, iv_curves)
         for ev in events:
-            handle = Line2D([0], [0], color="darkorange", marker='o', markersize=3)
+            handle = Line2D([0], [0], color=event_color, marker='o', markersize=3)
             legend_items.append((ev["date_dt"], handle, ev["label"], event_color))
 
         legend_items.sort(key=lambda x: x[0], reverse=True)
