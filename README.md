@@ -84,7 +84,7 @@ Desktopová aplikácia na správu, inšpekciu a vizualizáciu testovacích dát 
 
 ## Inštalácia
 
-Vyžaduje Python 3.9 alebo novší.
+Vyžaduje Python 3.13 alebo novší (podľa `pyproject.toml`).
 
 ```bash
 git clone <URL-repozitára>
@@ -102,7 +102,7 @@ pip install -r requirements.txt
 ## Spustenie
 
 ```bash
-python GUI.py
+python src/itk_gazdagui/GUI.py
 ```
 
 Pri prvom spustení sa vytvoria priečinky `data/` a `graphs/` a súbor `settings.json`. Funkcie, ktoré komunikujú s ITk databázou, vyžadujú platné prístupové kódy zadávané v záložke **Funkcie**.
@@ -121,16 +121,21 @@ Pri prvom spustení sa vytvoria priečinky `data/` a `graphs/` a súbor `setting
 ## Štruktúra projektu
 
 ```text
-GazdaGUI/
-├── GUI.py               # Hlavné grafické rozhranie (Tkinter / ttkbootstrap)
-├── funkcie.py           # Voľne upraviteľné funkcie a komunikácia s ITk
-├── modulegazda.py       # Dátové triedy (dataclasses) pre záznamy testov
-├── requirements.txt     # Zoznam externých knižníc
-├── settings.json        # Nastavenia používateľa (vzniká automaticky)
-├── data/                # Dáta (JSON súbory)
-│   └── module_jsons/    # Sem funkcie.py ukladá stiahnuté testy z ITk
-├── graphs/              # Predvolený priečinok pre uložené grafy
-└── ikona.ico            # Ikona aplikácie
+itk-gazdagui/
+├── .github/workflows/build.yml   # automatické zostavenie pre Windows a Linux
+├── pyproject.toml                # metadáta projektu a závislosti (uv)
+├── requirements.txt              # zoznam externých knižníc
+├── uv.lock
+└── src/itk_gazdagui/
+    ├── GUI.py                    # Hlavné grafické rozhranie (Tkinter / ttkbootstrap)
+    ├── funkcie.py                # Voľne upraviteľné funkcie a komunikácia s ITk
+    ├── modulegazda.py            # Dátové triedy (dataclasses) pre záznamy testov
+    ├── build.py                  # Zostavenie do spustiteľného programu (PyInstaller)
+    ├── ikona.ico                 # Ikona aplikácie
+    ├── settings.json             # Nastavenia používateľa (vzniká automaticky)
+    ├── data/                     # Dáta (JSON súbory), vzniká automaticky
+    │   └── module_jsons/         # Sem funkcie.py ukladá stiahnuté testy z ITk
+    └── graphs/                   # Predvolený priečinok pre uložené grafy
 ```
 
 ## Externé moduly
@@ -164,14 +169,31 @@ Ukladajú sa do `settings.json` vedľa `GUI.py`:
 
 ## Zostavenie do .exe
 
-Aplikácia rozpozná spustenie z `.exe` a hľadá `funkcie.py`, `modulegazda.py` a `settings.json` vedľa spusteného súboru. Príklad s PyInstallerom:
+Program sa zostavuje pomocou PyInstalleru **na cieľovom systéme** (Windows `.exe` sa zostaví na Windowse, Linux binárka na Linuxe, krížová kompilácia nie je možná).
 
 ```bash
-pip install pyinstaller
-pyinstaller --noconsole --onefile --icon ikona.ico GUI.py
+pip install -r requirements.txt pyinstaller
+python src/itk_gazdagui/build.py            # bez konzoly
+python src/itk_gazdagui/build.py --debug    # s konzolou, vhodné pri hľadaní chýb
 ```
 
-Súbory `funkcie.py` a `modulegazda.py` nechajte vedľa výsledného `.exe`, aby sa dali ďalej upravovať.
+Výsledok je v priečinku `dist/`:
+
+```text
+dist/
+├── GazdaGUI(.exe)    # spustiteľný program
+├── funkcie.py        # načítava sa za chodu, dá sa upravovať bez nového zostavenia
+├── modulegazda.py    # to isté
+└── data/             # predvolený priečinok pre JSON súbory
+```
+
+Poznámky:
+- Súbory `funkcie.py` a `modulegazda.py` musia zostať vedľa programu. `settings.json` a priečinky `data/` a `graphs/` vznikajú tiež vedľa programu.
+- Knižnice, ktoré importuje `funkcie.py` alebo `modulegazda.py`, skript `build.py` zistí sám a pribalí ich do programu. Ak do `funkcie.py` neskôr pridáte novú knižnicu, treba program zostaviť znova.
+- Zostavujte vo čistom virtuálnom prostredí (len `requirements.txt` a `pyinstaller`), aby program nebol zbytočne veľký.
+- Linux: pred zostavením nainštalujte Tkinter (`sudo apt install python3-tk`). Binárka pobeží na distribúciách s rovnakou alebo novšou verziou glibc, preto ju zostavujte na staršom systéme (CI používa Ubuntu 22.04). Prvýkrát treba dať právo na spustenie: `chmod +x GazdaGUI`.
+- Windows: ikona `ikona.ico` sa použije automaticky, ak leží vedľa `build.py`.
+- Zostavenie pre oba systémy naraz zabezpečuje workflow `.github/workflows/build.yml`: po pushi do `main` (alebo tagu `v*`) vzniknú v záložke Actions dva artefakty, `GazdaGUI-Windows` a `GazdaGUI-Linux`.
 
 ---
 

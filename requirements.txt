@@ -1,3 +1,5 @@
 ttkbootstrap
 matplotlib
 itkdb
+pyinstaller
+pillow
