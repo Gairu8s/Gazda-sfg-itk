@@ -10,7 +10,8 @@ on:
 
 env:
   APP_DIR: src/itk_gazdagui   # priečinok s GUI.py, build.py, funkcie.py a modulegazda.py
-
+  PYTHONUTF8: "1"
+  
 jobs:
   build:
     strategy:

@@ -23,6 +23,12 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
+# Windows konzola (cp1252) nevie vypísať niektoré slovenské znaky (napr. ť).
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
 APP_NAME = "GazdaGUI"
 MAIN_SCRIPT = "GUI.py"
 EXTERNAL_MODULES = ["funkcie.py", "modulegazda.py"]   # načítavajú sa za chodu zo súboru
