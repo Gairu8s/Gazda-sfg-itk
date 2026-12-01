@@ -18,7 +18,6 @@ Desktopová aplikácia na správu, inšpekciu a vizualizáciu testovacích dát 
 - [Nastavenia](#nastavenia)
 - [Zostavenie do .exe](#zostavenie-do-exe)
 - [Zmeny](#zmeny)
-- [Licencia](#licencia)
 
 ---
 
