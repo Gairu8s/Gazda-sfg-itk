@@ -208,6 +208,3 @@ Podrobnejší zoznam zmien odporúčame viesť v súbore `CHANGELOG.md`. Posledn
 - Záporné hodnoty z `results` sa zobrazujú v absolútnej hodnote.
 - Checkboxy v hromadnej kontrole už nezbaľujú rozbalené moduly.
 
-## Licencia
-
-Licencia zatiaľ nie je určená. Pred zverejnením pridajte súbor `LICENSE` (napr. MIT, Apache-2.0 alebo licenciu podľa pravidiel vašej organizácie) a doplňte ju sem.
