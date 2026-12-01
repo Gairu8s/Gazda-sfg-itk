@@ -11,13 +11,13 @@ from tkinter import messagebox, filedialog
 from datetime import datetime
 import itkdb
 import ttkbootstrap as ttk
-from ttkbootstrap.constants import *
 import webbrowser
 import tkinter.font as tkfont
 
 UI_FONT_FAMILY = "TkDefaultFont"
 
 
+# Zistí cez fontconfig (fc-list), ktoré fonty podporujú slovenčinu.
 def _fonts_supporting_slovak():
     """Vráti množinu rodín fontov, ktoré podľa fontconfigu podporujú slovenčinu."""
     try:
@@ -34,6 +34,7 @@ def _fonts_supporting_slovak():
     return fams
 
 
+# Nastaví pre celé GUI font s podporou slovenskej diakritiky (vrátane fixného fontu).
 def apply_unicode_font(root, size=10):
     """Nastaví font s plnou podporou diakritiky (č, ť, ž, ľ, š...) pre všetky widgety."""
     global UI_FONT_FAMILY
@@ -101,6 +102,7 @@ DEFAULT_SETTINGS = {
 }
 
 
+# Načíta nastavenia zo settings.json (s predvolenými hodnotami a kontrolou správnosti).
 def load_settings():
     settings = dict(DEFAULT_SETTINGS)
     try:
@@ -125,6 +127,7 @@ def load_settings():
     return settings
 
 
+# Uloží nastavenia do settings.json.
 def save_settings(settings):
     try:
         with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
@@ -168,7 +171,8 @@ TR = {
     "load": ("Načítať", "Load"),
     "reload": ("Obnoviť", "Refresh"),
     "sel_class": ("Vyber triedu (Class):", "Select class:"),
-    "connect_pts": ("Spojiť body", "Connect points"),
+    "connect_iv": ("Spojiť body (I-V)", "Connect points (I-V)"),
+    "connect_hv": ("Spojiť body (HV stability)", "Connect points (HV stability)"),
     "theme_dark": ("🌙 Tmavý režim", "🌙 Dark mode"),
     "theme_light": ("\u2600\ufe0f Svetlý režim", "\u2600\ufe0f Light mode"),
 
@@ -241,6 +245,15 @@ TR = {
     "plot_method_line": ("λ Metóda: {m}{dur} | Dátum: {d} |", "λ Method: {m}{dur} | Date: {d} |"),
     "plot_method_line2": ("λ Metóda: {m} | Trvanie: {dur} | Dátum: {d} | Posun: 0V",
                           "λ Method: {m} | Duration: {dur} | Date: {d} | Shift: 0V"),
+    "plot_hv_line": ("HV stability: Vset: {v} V | Trvanie: {dur} | Dátum: {d} |",
+                     "HV stability: Vset: {v} V | Duration: {dur} | Date: {d} |"),
+    "plot_hv_line2": ("HV stability: Vset: {v} V | Trvanie: {dur} | Dátum: {d} | Posun: 0V",
+                      "HV stability: Vset: {v} V | Duration: {dur} | Date: {d} | Shift: 0V"),
+    "hv_frame": (" HV stability graf (CURRENT / CURRENT_RMS platia iba pre HV stability) ",
+                 " HV stability graph (CURRENT / CURRENT_RMS apply to HV stability only) "),
+    "hv_current": ("HV stability graf: CURRENT", "HV stability graph: CURRENT"),
+    "hv_rms": ("HV stability graf: CURRENT_RMS", "HV stability graph: CURRENT_RMS"),
+    "same_window": ("Jedno okno (I-V + HV stability)", "Single window (I-V + HV stability)"),
     "plot_title_sn": ("Modul SN: {sn} — I-V charakteristiky", "Module SN: {sn} — I-V characteristics"),
     "plot_title_cmp": ("Porovnanie I-V charakteristík", "I-V characteristics comparison"),
     "plot_vbd_shift": ("Posun VBD{s}: {d}", "VBD shift{s}: {d}"),
@@ -250,7 +263,6 @@ TR = {
                                "The selected quantity is not present in the selected files."),
     "msg_no_valid_folder": ("V označených súboroch sa nenájdu žiadne platné dáta na zobrazenie.",
                             "No valid data to display in the selected files."),
-    "dlg_save_graph": ("Uložiť graf", "Save graph"),
 
     # --- záložka Hromadná kontrola ---
     "folder_frame": (" Nastavenie priečinka (Dáta) ", " Folder settings (Data) "),
@@ -448,6 +460,7 @@ for _k, _v in TR.items():
         REV.setdefault(_t, _k)
 
 
+# Vráti text pre daný kľúč v aktuálnom jazyku (voliteľne s dosadením hodnôt cez format).
 def tr(key, **kw):
     entry = TR.get(key)
     if entry is None:
@@ -456,6 +469,7 @@ def tr(key, **kw):
     return text.format(**kw) if kw else text
 
 
+# Dynamicky načíta externý Python modul (napr. 'funkcie') z priečinka aplikácie.
 def load_external_module(module_name):
     module_path = os.path.join(BASE_DIR, f"{module_name}.py")
     if os.path.exists(module_path):
@@ -470,6 +484,7 @@ mg = load_external_module("modulegazda")
 fn_module = load_external_module("funkcie")
 
 
+# Vytvorí klienta itkdb a prihlási používateľa pomocou dvoch prístupových kódov.
 def login(code1, code2):
     client = itkdb.Client()
     client.user._access_code1 = code1
@@ -485,6 +500,7 @@ OVERALL_KEYS = {
 }
 
 
+# Prevedie ISO dátum na text dd/mm/yyyy a vráti aj datetime objekt na zoradenie.
 def parse_date(date_str):
     """Prevedie ISO dátum na formát dd/mm/yyyy HH:MM:SS (alebo dd/mm/yyyy) a vráti aj datetime objekt pre správne zoradenie."""
     if not date_str or date_str == "N/A":
@@ -501,12 +517,14 @@ def parse_date(date_str):
             return cleaned, datetime.min
 
 
+# Vráti dátum naformátovaný na zobrazenie (dd/mm/yyyy).
 def clean_date_str(date_str):
     """Vráti naformátovaný dátumový reťazec dd/mm/yyyy."""
     display_str, _ = parse_date(date_str)
     return display_str
 
 
+# Získa sériové číslo (SN) modulu z JSON-u alebo z názvu súboru.
 def extract_serial_number(data, filename=""):
     """Získa sériové číslo z rôznych štruktúr JSON-u (components, component, názov súboru)."""
     if isinstance(data, dict):
@@ -529,6 +547,7 @@ def extract_serial_number(data, filename=""):
     return "N/A"
 
 
+# Odstráni z názvu súboru nepovolené znaky.
 def sanitize_filename_base(name, fallback="graph"):
     """Odstráni nepovolené znaky z názvu súboru."""
     if not name or str(name).strip() in ("", "N/A"):
@@ -538,11 +557,12 @@ def sanitize_filename_base(name, fallback="graph"):
     return cleaned or fallback
 
 
+# Vráti voľný názov súboru: SN.png, pri duplicite SN-01.png, SN-02.png ...
 def get_unique_filename(directory, base_name, ext=".png"):
     """
     Vráti jedinečný názov súboru v zadanom priečinku:
     ak '<base_name><ext>' neexistuje, vráti '<base_name><ext>';
-    inak hľadá '<base_name>-1<ext>', '<base_name>-2<ext>', '<base_name>-3<ext>'...
+    inak hľadá '<base_name>-01<ext>', '<base_name>-02<ext>', '<base_name>-03<ext>'...
     """
     if not ext.startswith("."):
         ext = f".{ext}"
@@ -552,12 +572,13 @@ def get_unique_filename(directory, base_name, ext=".png"):
         return candidate
     idx = 1
     while True:
-        candidate = f"{safe_base}-{idx}{ext}"
+        candidate = f"{safe_base}-{idx:02d}{ext}"
         if not os.path.exists(os.path.join(directory, candidate)):
             return candidate
         idx += 1
 
 
+# Premení zoznam 'properties' z JSON-u na slovník kód -> hodnota.
 def extract_properties_map(props_raw):
     """Zjednotí properties (dict alebo list slovníkov) na slovník {KĽÚČ: hodnota}."""
     prop_map = {}
@@ -573,6 +594,7 @@ def extract_properties_map(props_raw):
     return prop_map
 
 
+# Vytiahne z HV stability záznamu prúdy (CURRENT, CURRENT_RMS), časovú os a parametre testu.
 def extract_hv_stability_data(data):
     """
     Spracuje dáta pre HV stability test a vráti slovník:
@@ -580,7 +602,6 @@ def extract_hv_stability_data(data):
         "time_vals": list[float],
         "current_vals": list[float] | None,
         "current_rms_vals": list[float] | None,
-        "current_mean_vals": list[float] | None,
         "xlabel": str,
         "ylabel": str,
         "set_voltage": Any,
@@ -597,9 +618,9 @@ def extract_hv_stability_data(data):
 
     current_vals = None
     current_rms_vals = None
-    current_mean_vals = None
     ylabel = "Current"
 
+    # Prevedie zoznam na absolútne hodnoty čísel; neplatné hodnoty preskočí.
     def _to_float_list(raw):
         if not isinstance(raw, list):
             return None
@@ -607,7 +628,7 @@ def extract_hv_stability_data(data):
         for x in raw:
             if x is not None:
                 try:
-                    out.append(float(x))
+                    out.append(abs(float(x)))
                 except (TypeError, ValueError):
                     pass
         return out if out else None
@@ -617,8 +638,6 @@ def extract_hv_stability_data(data):
             ku = str(k).upper()
             if ku in ("CURRENT_RMS", "I_RMS", "RMS_CURRENT"):
                 current_rms_vals = _to_float_list(v)
-            elif ku in ("CURRENT_MEAN", "I_MEAN", "MEAN_CURRENT"):
-                current_mean_vals = _to_float_list(v)
             elif ku in ("CURRENT", "I", "PS_CURRENT", "HV_CURRENT"):
                 current_vals = _to_float_list(v)
     elif isinstance(results, list):
@@ -630,8 +649,6 @@ def extract_hv_stability_data(data):
             val = item.get("value")
             if code in ("CURRENT_RMS", "I_RMS", "RMS_CURRENT"):
                 current_rms_vals = _to_float_list(val)
-            elif code in ("CURRENT_MEAN", "I_MEAN", "MEAN_CURRENT"):
-                current_mean_vals = _to_float_list(val)
             elif code in ("CURRENT", "I", "PS_CURRENT", "HV_CURRENT"):
                 current_vals = _to_float_list(val)
                 if name:
@@ -643,7 +660,6 @@ def extract_hv_stability_data(data):
     n_pts = max(
         len(current_vals) if current_vals else 0,
         len(current_rms_vals) if current_rms_vals else 0,
-        len(current_mean_vals) if current_mean_vals else 0,
     )
 
     interval_raw = props_map.get("MEASUREMENT_INTERVAL")
@@ -666,7 +682,6 @@ def extract_hv_stability_data(data):
         "time_vals": time_vals,
         "current_vals": current_vals,
         "current_rms_vals": current_rms_vals,
-        "current_mean_vals": current_mean_vals,
         "xlabel": "Time [s]",
         "ylabel": ylabel,
         "set_voltage": props_map.get("SET_VOLTAGE"),
@@ -676,6 +691,7 @@ def extract_hv_stability_data(data):
     }
 
 
+# Rozpozná, či ide o záznam HV stability testu.
 def is_hv_stability_record(data, filename=""):
     """Rozpozná, či ide o HV stability záznam."""
     if not isinstance(data, dict):
@@ -699,6 +715,19 @@ def is_hv_stability_record(data, filename=""):
     return False
 
 
+# Prevedie zoznam na absolútne hodnoty (záporný prúd sa preklopí do kladnej časti), voliteľne ho prenásobí.
+def _abs_float_list(raw, scale=1.0):
+    """Vráti zoznam absolútnych hodnôt (záporný prúd sa preklopí do kladnej časti)."""
+    out = []
+    for x in raw:
+        try:
+            out.append(abs(float(x)) * scale)
+        except (TypeError, ValueError):
+            out.append(float("nan"))
+    return out
+
+
+# Z 'results' vytiahne napätie, prúd (absolútne hodnoty), VBD a popisy osí pre I-V graf.
 def extract_iv_data_from_results(results_list):
     """
     Spracuje výsledky z JSONu a vráti tuple:
@@ -734,28 +763,30 @@ def extract_iv_data_from_results(results_list):
                 xlabel = name
 
         elif code in ("CURRENT", "I") and isinstance(val, list):
-            current_vals = val
+            current_vals = _abs_float_list(val)
             if name:
                 ylabel = name
         elif code in ("PS_CURRENT", "PS_I") and isinstance(val, list) and current_vals is None:
             if "[UA]" in name.upper() or "uA" in name:
-                current_vals = [x * 1000.0 for x in val]
+                current_vals = _abs_float_list(val, 1000.0)
                 ylabel = tr("plot_ylabel_ps")
             else:
-                current_vals = val
+                current_vals = _abs_float_list(val)
                 ylabel = name or "PS Current"
 
         elif code == "VBD":
             if isinstance(val, (int, float)) and abs(val) < 1e6:
-                vbd_val = val
+                vbd_val = abs(val)
             else:
                 vbd_val = None
 
     return voltage_vals, current_vals, vbd_val, xlabel, ylabel
 
 
+# Vyhľadávacie okno pre hľadanie textu v zobrazenom JSON-e.
 class FindDialog(tk.Toplevel):
     """Okno pre vyhľadávanie v JSON texte (Ctrl+F)."""
+    # Vytvorí vyhľadávacie okno (Ctrl+F) pre textové pole s JSON-om.
     def __init__(self, parent, text_widget):
         super().__init__(parent)
         self.parent = parent
@@ -801,6 +832,7 @@ class FindDialog(tk.Toplevel):
 
         self.protocol("WM_DELETE_WINDOW", self.close)
 
+    # Pri zmene hľadaného textu znovu vyhľadá a zvýrazní všetky zhody.
     def on_search_change(self, *args):
         query = self.search_var.get()
         self.clear_highlights()
@@ -827,6 +859,7 @@ class FindDialog(tk.Toplevel):
         else:
             self.lbl_status.config(text=tr("find_none"))
 
+    # Zvýrazní aktuálnu zhodu a posunie na ňu text.
     def highlight_current(self):
         self.text_widget.tag_remove("find_current", "1.0", tk.END)
         if 0 <= self.current_index < len(self.matches):
@@ -835,28 +868,34 @@ class FindDialog(tk.Toplevel):
             self.text_widget.see(pos)
             self.lbl_status.config(text=tr("find_found", i=self.current_index + 1, n=len(self.matches)))
 
+    # Prejde na ďalšiu zhodu.
     def find_next(self):
         if not self.matches:
             return
         self.current_index = (self.current_index + 1) % len(self.matches)
         self.highlight_current()
 
+    # Prejde na predchádzajúcu zhodu.
     def find_prev(self):
         if not self.matches:
             return
         self.current_index = (self.current_index - 1) % len(self.matches)
         self.highlight_current()
 
+    # Odstráni všetky zvýraznenia z textu.
     def clear_highlights(self):
         self.text_widget.tag_remove("find_match", "1.0", tk.END)
         self.text_widget.tag_remove("find_current", "1.0", tk.END)
 
+    # Zruší zvýraznenia a zatvorí vyhľadávacie okno.
     def close(self):
         self.clear_highlights()
         self.destroy()
 
 
+# Hlavné okno aplikácie (Json inspector, hromadná kontrola, funkcie, class inspector, nastavenia).
 class GazdaAppGUI(ttk.Window):
+    # Vytvorí hlavné okno aplikácie: premenné, záložky, motív a načíta dáta z priečinka.
     def __init__(self):
         self.is_dark_mode = bool(SETTINGS["dark_mode"])
         super().__init__(themename="darkly" if self.is_dark_mode else "flatly")
@@ -886,10 +925,13 @@ class GazdaAppGUI(ttk.Window):
         self.plot_show_vbd_var = tk.BooleanVar(value=True)
         self.show_label_options_var = tk.BooleanVar(value=SETTINGS["show_label_options"])
 
-        # Prepínače pre graf HV stability (CURRENT / CURRENT_RMS) a spojenie bodov
+        # Prepínače pre graf HV stability (CURRENT / CURRENT_RMS), spojenie bodov a rozloženie okien
         self.plot_hv_current_var = tk.BooleanVar(value=True)
         self.plot_hv_rms_var = tk.BooleanVar(value=True)
-        self.plot_connect_points_var = tk.BooleanVar(value=True)
+        self.plot_connect_iv_var = tk.BooleanVar(value=True)   # spájanie bodov v I-V grafe
+        self.plot_connect_hv_var = tk.BooleanVar(value=True)   # spájanie bodov v HV stability grafe
+        # True = I-V a HV stability graf v jednom okne (subplot_mosaic), False = dva samostatné okná
+        self.plot_same_window_var = tk.BooleanVar(value=True)
 
         self.loaded_functions = {}
 
@@ -932,6 +974,7 @@ class GazdaAppGUI(ttk.Window):
 
         self.scan_folder_json_files()
 
+    # Otvorí priečinok v správcovi súborov operačného systému.
     def open_directory_in_os(self, path_str):
         """Otvorí zadaný priečinok v natívnom správcovi súborov operačného systému."""
         target = os.path.abspath(path_str.strip()) if path_str and path_str.strip() else BASE_DIR
@@ -946,6 +989,7 @@ class GazdaAppGUI(ttk.Window):
         except Exception as e:
             messagebox.showerror(tr("err_title"), tr("err_open_dir", e=e))
 
+    # Vráti priečinok pre grafy z nastavení (a vytvorí ho, ak neexistuje).
     def get_graphs_folder(self):
         """Vráti priečinok pre grafy z nastavení (predvolene 'graphs' na rovnakej úrovni ako 'data')."""
         raw_graphs = self.graphs_folder_var.get().strip()
@@ -964,59 +1008,16 @@ class GazdaAppGUI(ttk.Window):
         os.makedirs(DEFAULT_GRAPHS_FOLDER, exist_ok=True)
         return DEFAULT_GRAPHS_FOLDER
 
+    # Nastaví ukladanie grafu z lišty matplotlibu: otvorí sa priečinok 'graphs' a predvyplní sa názov SN.png
+    # (pri duplicite SN-01.png, SN-02.png ...). Názov sa určuje až pri kliknutí na uloženie.
     def configure_figure_save_action(self, fig, base_name="graph"):
-        """
-        Nastaví tlačidlo uloženia v matplotlib lište tak, aby sa ukladanie nespúšťalo automaticky,
-        ale po kliknutí na uložiť otvorilo dialóg v priečinku 'graphs' s predvyplneným názvom SN modulu
-        (a pri duplicite automaticky vo formáte '<SN>-1', '<SN>-2', '<SN>-3' ...).
-        """
         import matplotlib as mpl
-        graphs_dir = self.get_graphs_folder()
-        mpl.rcParams["savefig.directory"] = graphs_dir
+        mpl.rcParams["savefig.directory"] = self.get_graphs_folder()
+        fig.canvas.get_default_filename = lambda: get_unique_filename(
+            mpl.rcParams["savefig.directory"], base_name, ".png"
+        )
 
-        manager = getattr(fig.canvas, "manager", None)
-        toolbar = getattr(manager, "toolbar", None)
-        if toolbar is not None and hasattr(toolbar, "save_figure"):
-            def _custom_save_figure(*args, **kwargs):
-                target_dir = self.get_graphs_folder()
-                default_ext = ".png"
-                initial_filename = get_unique_filename(target_dir, base_name, default_ext)
-
-                filetypes = []
-                canvas = fig.canvas
-                if hasattr(canvas, "get_supported_filetypes"):
-                    ft_map = canvas.get_supported_filetypes()
-                    preferred_order = ["png", "pdf", "svg", "eps", "jpg", "jpeg"]
-                    ordered_exts = [e for e in preferred_order if e in ft_map] + [
-                        e for e in ft_map if e not in preferred_order
-                    ]
-                    for ext in ordered_exts:
-                        desc = ft_map[ext]
-                        filetypes.append((f"{desc} (*.{ext})", f"*.{ext}"))
-                if not filetypes:
-                    filetypes = [("PNG (*.png)", "*.png"), ("All files (*.*)", "*.*")]
-
-                chosen_path = filedialog.asksaveasfilename(
-                    parent=toolbar.winfo_toplevel(),
-                    title=tr("dlg_save_graph"),
-                    initialdir=target_dir,
-                    initialfile=initial_filename,
-                    defaultextension=default_ext,
-                    filetypes=filetypes,
-                )
-                if chosen_path:
-                    chosen_dir = os.path.dirname(os.path.abspath(chosen_path))
-                    os.makedirs(chosen_dir, exist_ok=True)
-                    chosen_file = os.path.basename(chosen_path)
-                    stem, ext = os.path.splitext(chosen_file)
-                    if not ext:
-                        ext = default_ext
-                    unique_name = get_unique_filename(chosen_dir, stem, ext)
-                    final_path = os.path.join(chosen_dir, unique_name)
-                    fig.savefig(final_path)
-
-            toolbar.save_figure = _custom_save_figure
-
+    # Otvorí vyhľadávacie okno (Ctrl+F) pre práve zobrazený JSON text.
     def open_find_dialog(self, event=None):
         if hasattr(self, 'find_dialog') and self.find_dialog and self.find_dialog.winfo_exists():
             self.find_dialog.lift()
@@ -1024,6 +1025,7 @@ class GazdaAppGUI(ttk.Window):
         else:
             self.find_dialog = FindDialog(self, self.file_text)
 
+    # Prepne tmavý/svetlý režim aplikácie a uloží voľbu do nastavení.
     def toggle_theme(self):
         self.is_dark_mode = not self.is_dark_mode
         SETTINGS["dark_mode"] = self.is_dark_mode
@@ -1040,6 +1042,7 @@ class GazdaAppGUI(ttk.Window):
 
         self.apply_theme_colors()
 
+    # Nastaví farby textových polí, tabuľky a odkazov podľa aktuálneho režimu.
     def apply_theme_colors(self):
         apply_unicode_font(self)
         self.style.configure("Treeview", rowheight=28)
@@ -1087,12 +1090,14 @@ class GazdaAppGUI(ttk.Window):
             link_fg = "#66b2ff" if self.is_dark_mode else "#0056b3"
             self.about_text.tag_configure("git_link", foreground=link_fg, underline=True)
 
+    # Vytvorí kontextové menu tabuľky (kopírovanie SN, názvu a cesty súboru).
     def setup_context_menu(self):
         self.context_menu = tk.Menu(self, tearoff=0)
         self.context_menu.add_command(label=tr("ctx_sn"), command=self.copy_selected_sn)
         self.context_menu.add_command(label=tr("ctx_name"), command=self.copy_selected_filename)
         self.context_menu.add_command(label=tr("ctx_path"), command=self.copy_selected_filepath)
 
+    # Vytvorí záložku Json inspector (výber súboru, sekcie, tlačidlo grafu a voľby HV stability).
     def setup_file_tab(self):
         input_frame = ttk.LabelFrame(self.tab_file, text=tr("file_frame"), padding=10)
         input_frame.pack(fill="x", padx=10, pady=5)
@@ -1137,22 +1142,29 @@ class GazdaAppGUI(ttk.Window):
 
         ttk.Checkbutton(
             self.select_frame,
-            text="CURRENT",
+            text=tr("hv_current"),
             variable=self.plot_hv_current_var,
             bootstyle="square-toggle"
         ).pack(side="left", padx=(8, 4))
 
         ttk.Checkbutton(
             self.select_frame,
-            text="CURRENT_RMS",
+            text=tr("hv_rms"),
             variable=self.plot_hv_rms_var,
             bootstyle="square-toggle"
         ).pack(side="left", padx=4)
 
         ttk.Checkbutton(
             self.select_frame,
-            text=tr("connect_pts"),
-            variable=self.plot_connect_points_var,
+            text=tr("connect_iv"),
+            variable=self.plot_connect_iv_var,
+            bootstyle="square-toggle"
+        ).pack(side="left", padx=4)
+
+        ttk.Checkbutton(
+            self.select_frame,
+            text=tr("connect_hv"),
+            variable=self.plot_connect_hv_var,
             bootstyle="square-toggle"
         ).pack(side="left", padx=4)
 
@@ -1175,6 +1187,7 @@ class GazdaAppGUI(ttk.Window):
 
         self.file_text.config(yscrollcommand=v_scroll.set)
 
+    # Otvorí dialóg na výber JSON súboru a načíta ho.
     def browse_file(self):
         filename = filedialog.askopenfilename(
             title=tr("dlg_choose_json"),
@@ -1185,6 +1198,7 @@ class GazdaAppGUI(ttk.Window):
             self.file_path_var.set(filename)
             self.load_json_file()
 
+    # Zobrazí stav testu (PASSED / FAILED) podľa načítaného JSON-u.
     def update_test_status(self):
         if not self.current_json_data or not isinstance(self.current_json_data, dict):
             self.status_label.config(text="", bootstyle="secondary")
@@ -1208,6 +1222,7 @@ class GazdaAppGUI(ttk.Window):
                 bootstyle="secondary-inverse"
             )
 
+    # Načíta JSON súbor z uvedenej cesty a pripraví zoznam sekcií.
     def load_json_file(self):
         filepath = self.file_path_var.get().strip()
 
@@ -1238,6 +1253,7 @@ class GazdaAppGUI(ttk.Window):
         except Exception as e:
             messagebox.showerror(tr("err_processing"), tr("msg_load_fail", e=e))
 
+    # Zobrazí vybranú sekciu JSON-u (súhrn, celý JSON, Overall alebo konkrétnu triedu).
     def display_json_section(self, event=None):
         if self.current_json_data is None:
             return
@@ -1340,6 +1356,50 @@ class GazdaAppGUI(ttk.Window):
             formatted_section = json.dumps(section_data, indent=4, ensure_ascii=False)
             self.file_text.insert(tk.END, formatted_section)
 
+    # Nastaví štýl grafu podľa tmavého/svetlého režimu a vráti priehľadnosť mriežky.
+    def _apply_plot_style(self):
+        import matplotlib.pyplot as plt
+        plt.style.use("dark_background" if self.is_dark_mode else "default")
+        return 0.3 if self.is_dark_mode else 0.6
+
+    # Zistí, či záznam HV stability obsahuje aspoň jednu z práve zvolených kriviek (CURRENT / CURRENT_RMS).
+    def _hv_has_data(self, hv):
+        return bool(
+            (self.plot_hv_current_var.get() and hv["current_vals"] is not None)
+            or (self.plot_hv_rms_var.get() and hv["current_rms_vals"] is not None)
+        )
+
+    # Vykreslí HV stability graf (prúd v čase) do osí ax. Prepínače CURRENT / CURRENT_RMS
+    # platia výlučne pre tento graf. items = zoznam (popis_do_legendy, hv_data); prázdny popis = bez predpony.
+    def _draw_hv_stability(self, ax, items, grid_alpha, title=None):
+        show_curr = self.plot_hv_current_var.get()
+        show_rms = self.plot_hv_rms_var.get()
+        connect_pts = self.plot_connect_hv_var.get()
+
+        for prefix, hv in items:
+            t_vals = hv["time_vals"]
+            for key, enabled, name, marker, style in (
+                ("current_vals", show_curr, "CURRENT", "o", "-"),
+                ("current_rms_vals", show_rms, "CURRENT_RMS", "s", "--"),
+            ):
+                vals = hv[key]
+                if enabled and vals is not None:
+                    ax.plot(
+                        t_vals[:len(vals)], vals,
+                        marker=marker, markersize=3,
+                        linestyle=style if connect_pts else "None",
+                        linewidth=1.5,
+                        label=f"{prefix} — {name}" if prefix else name
+                    )
+
+        active = [n for n, on in (("CURRENT", show_curr), ("CURRENT_RMS", show_rms)) if on]
+        ax.set_title(title or f"HV Stability — {' & '.join(active)}", fontsize=13, fontweight='bold', pad=12)
+        ax.set_xlabel("Time [s]", fontsize=10)
+        ax.set_ylabel("Current", fontsize=10)
+        ax.grid(True, linestyle='--', alpha=grid_alpha)
+        ax.legend(loc='best', fontsize=8)
+
+    # Vytvorí graf z jedného načítaného JSON súboru (HV stability alebo I-V charakteristika).
     def create_graph_from_results(self):
         if not self.current_json_data:
             messagebox.showwarning(tr("warn_title"), tr("msg_graph_load_first"))
@@ -1353,81 +1413,28 @@ class GazdaAppGUI(ttk.Window):
         try:
             import matplotlib.pyplot as plt
         except ImportError:
-            messagebox.showerror(
-                tr("err_library"),
-                tr("msg_matplotlib")
-            )
+            messagebox.showerror(tr("err_library"), tr("msg_matplotlib"))
             return
 
         fname = os.path.basename(self.file_path_var.get())
         sn = extract_serial_number(self.current_json_data, fname)
         sn_base = sn if sn and sn != "N/A" else "graph"
-        connect_pts = self.plot_connect_points_var.get()
 
-        # Vetva pre HV stability (zobrazuje zvolené krivky CURRENT / CURRENT_RMS)
+        # --- HV stability: zobrazí zvolené krivky CURRENT / CURRENT_RMS ---
         if is_hv_stability_record(self.current_json_data, fname):
-            show_curr = self.plot_hv_current_var.get()
-            show_rms = self.plot_hv_rms_var.get()
-
-            if not show_curr and not show_rms:
-                messagebox.showwarning(
-                    tr("warn_title"),
-                    tr("msg_pick_curve")
-                )
+            if not self.plot_hv_current_var.get() and not self.plot_hv_rms_var.get():
+                messagebox.showwarning(tr("warn_title"), tr("msg_pick_curve"))
                 return
 
             hv_data = extract_hv_stability_data(self.current_json_data)
-            if hv_data and (hv_data["current_vals"] is not None or hv_data["current_rms_vals"] is not None):
-                plt.close("all")
-
-                if self.is_dark_mode:
-                    plt.style.use("dark_background")
-                    curr_color = "#3399ff"
-                    rms_color = "#ffb84d"
-                    grid_alpha = 0.3
-                else:
-                    plt.style.use("default")
-                    curr_color = "#0066cc"
-                    rms_color = "#e67e00"
-                    grid_alpha = 0.6
-
-                fig, ax = plt.subplots(figsize=(9, 6))
-                t_vals = hv_data["time_vals"]
-                plotted_any = False
-
-                if show_curr and hv_data["current_vals"] is not None:
-                    c_vals = hv_data["current_vals"]
-                    ax.plot(
-                        t_vals[:len(c_vals)],
-                        c_vals,
-                        marker='o',
-                        markersize=3,
-                        linestyle='-' if connect_pts else 'None',
-                        color=curr_color,
-                        label='CURRENT'
-                    )
-                    plotted_any = True
-
-                if show_rms and hv_data["current_rms_vals"] is not None:
-                    r_vals = hv_data["current_rms_vals"]
-                    ax.plot(
-                        t_vals[:len(r_vals)],
-                        r_vals,
-                        marker='s',
-                        markersize=3,
-                        linestyle='--' if connect_pts else 'None',
-                        color=rms_color,
-                        label='CURRENT_RMS'
-                    )
-                    plotted_any = True
-
-                if not plotted_any:
-                    plt.close(fig)
-                    messagebox.showwarning(
-                        tr("err_data"),
-                        tr("msg_no_quantity")
-                    )
+            if hv_data:
+                if not self._hv_has_data(hv_data):
+                    messagebox.showwarning(tr("err_data"), tr("msg_no_quantity"))
                     return
+
+                plt.close("all")
+                grid_alpha = self._apply_plot_style()
+                fig, ax = plt.subplots(figsize=(9, 6))
 
                 title_parts = ["HV Stability"]
                 if sn and sn != "N/A":
@@ -1435,81 +1442,53 @@ class GazdaAppGUI(ttk.Window):
                 if hv_data.get("set_voltage") is not None:
                     title_parts.append(f"Vset: {hv_data['set_voltage']} V")
 
-                ax.set_title(" | ".join(title_parts), fontsize=13, fontweight='bold', pad=12)
-                ax.set_xlabel(hv_data["xlabel"], fontsize=10)
-                ax.set_ylabel(hv_data["ylabel"], fontsize=10)
-                ax.grid(True, linestyle='--', alpha=grid_alpha)
-                ax.legend(loc='best')
-
+                self._draw_hv_stability(ax, [("", hv_data)], grid_alpha, title=" | ".join(title_parts))
                 plt.tight_layout()
                 self.configure_figure_save_action(fig, base_name=sn_base)
                 plt.show()
                 return
 
+        # --- I-V charakteristika ---
         voltage_vals, current_vals, vbd_val, xlabel, ylabel = extract_iv_data_from_results(results)
+        if voltage_vals is None or current_vals is None:
+            messagebox.showerror(tr("err_data"), tr("msg_no_valid_plot"))
+            return
 
-        if voltage_vals is not None and current_vals is not None:
-            plt.close("all")
+        plt.close("all")
+        grid_alpha = self._apply_plot_style()
+        dark = self.is_dark_mode
+        line_color = "#3399ff" if dark else "#0066cc"
+        vbd_color = "#ff4d4d" if dark else "crimson"
 
-            if self.is_dark_mode:
-                plt.style.use("dark_background")
-                line_color = "#3399ff"
-                vbd_color = "#ff4d4d"
-                box_bg = "#222222"
-                box_border = "#555555"
-                text_color = "white"
-                grid_alpha = 0.3
-            else:
-                plt.style.use("default")
-                line_color = "#0066cc"
-                vbd_color = "crimson"
-                box_bg = "white"
-                box_border = "gray"
-                text_color = "black"
-                grid_alpha = 0.6
+        fig, ax = plt.subplots(figsize=(9, 6))
+        ax.plot(
+            voltage_vals, current_vals,
+            marker='o', markersize=3,
+            linestyle='-' if self.plot_connect_iv_var.get() else 'None',
+            color=line_color, label=tr("plot_iv_curve")
+        )
 
-            fig, ax = plt.subplots(figsize=(9, 6))
+        if vbd_val is not None:
+            ax.axvline(x=vbd_val, color=vbd_color, linestyle='--', linewidth=1.8, label=f'VBD ({vbd_val} V)')
+            y_max = max(current_vals) if current_vals else 0
+            ax.text(vbd_val, y_max * 0.5, f'  VBD = {vbd_val} V', color=vbd_color,
+                    fontweight='bold', verticalalignment='center')
+            props = dict(boxstyle='round,pad=0.5', facecolor="#222222" if dark else "white",
+                         edgecolor="#555555" if dark else "gray", alpha=0.85)
+            ax.text(0.04, 0.92, f"VBD: {vbd_val} V", transform=ax.transAxes, fontsize=10, fontweight='bold',
+                    color="white" if dark else "black", verticalalignment='top', bbox=props)
 
-            ax.plot(
-                voltage_vals,
-                current_vals,
-                marker='o',
-                markersize=3,
-                linestyle='-' if connect_pts else 'None',
-                color=line_color,
-                label=tr("plot_iv_curve")
-            )
+        ax.set_title(tr("plot_iv_title"), fontsize=13, fontweight='bold', pad=12)
+        ax.set_xlabel(xlabel, fontsize=10)
+        ax.set_ylabel(ylabel, fontsize=10)
+        ax.grid(True, linestyle='--', alpha=grid_alpha)
+        ax.legend(loc='lower right')
 
-            if vbd_val is not None and isinstance(vbd_val, (int, float)) and abs(vbd_val) < 1e6:
-                ax.axvline(x=vbd_val, color=vbd_color, linestyle='--', linewidth=1.8, label=f'VBD ({vbd_val} V)')
-                y_max = max(current_vals) if current_vals else 0
-                ax.text(vbd_val, y_max * 0.5, f'  VBD = {vbd_val} V', color=vbd_color, fontweight='bold', verticalalignment='center')
+        plt.tight_layout()
+        self.configure_figure_save_action(fig, base_name=sn_base)
+        plt.show()
 
-            info_lines = []
-            if vbd_val is not None:
-                info_lines.append(f"VBD: {vbd_val} V")
-
-            if info_lines:
-                info_text = "\n".join(info_lines)
-                props = dict(boxstyle='round,pad=0.5', facecolor=box_bg, edgecolor=box_border, alpha=0.85)
-                ax.text(0.04, 0.92, info_text, transform=ax.transAxes, fontsize=10, fontweight='bold', color=text_color,
-                        verticalalignment='top', bbox=props)
-
-            ax.set_title(tr("plot_iv_title"), fontsize=13, fontweight='bold', pad=12)
-            ax.set_xlabel(xlabel, fontsize=10)
-            ax.set_ylabel(ylabel, fontsize=10)
-            ax.grid(True, linestyle='--', alpha=grid_alpha)
-            ax.legend(loc='lower right')
-
-            plt.tight_layout()
-            self.configure_figure_save_action(fig, base_name=sn_base)
-            plt.show()
-        else:
-            messagebox.showerror(
-                tr("err_data"),
-                tr("msg_no_valid_plot")
-            )
-
+    # Vytvorí záložku Hromadná kontrola (filtre, voľby grafu, HV stability voľby a tabuľka testov).
     def setup_folder_tab(self):
         filter_frame = ttk.LabelFrame(self.tab_folder, text=tr("filter_frame"), padding=8)
         filter_frame.pack(fill="x", padx=10, pady=5)
@@ -1598,12 +1577,7 @@ class GazdaAppGUI(ttk.Window):
         ttk.Checkbutton(self.label_opts_frame, text=tr("lbl_vbd"), variable=self.plot_show_vbd_var, bootstyle="square-toggle").pack(side="left", padx=4)
         self.apply_label_options_visibility()
 
-        ttk.Checkbutton(graph_options_frame, text="CURRENT", variable=self.plot_hv_current_var, bootstyle="square-toggle").pack(side="left", padx=4)
-        ttk.Checkbutton(graph_options_frame, text="CURRENT_RMS", variable=self.plot_hv_rms_var, bootstyle="square-toggle").pack(side="left", padx=4)
-
-        ttk.Separator(graph_options_frame, orient="vertical").pack(side="left", fill="y", padx=8)
-
-        ttk.Checkbutton(graph_options_frame, text=tr("connect_pts"), variable=self.plot_connect_points_var, bootstyle="square-toggle").pack(side="left", padx=4)
+        ttk.Checkbutton(graph_options_frame, text=tr("connect_iv"), variable=self.plot_connect_iv_var, bootstyle="square-toggle").pack(side="left", padx=4)
 
         btn_plot_multiple = ttk.Button(
             graph_options_frame,
@@ -1612,6 +1586,15 @@ class GazdaAppGUI(ttk.Window):
             bootstyle="success"
         )
         btn_plot_multiple.pack(side="left", padx=12)
+
+        # Voľby HV stability grafu: CURRENT / CURRENT_RMS platia iba pre HV stability graf
+        hv_options_frame = ttk.LabelFrame(self.tab_folder, text=tr("hv_frame"), padding=8)
+        hv_options_frame.pack(fill="x", padx=10, pady=5)
+        ttk.Checkbutton(hv_options_frame, text=tr("hv_current"), variable=self.plot_hv_current_var, bootstyle="square-toggle").pack(side="left", padx=4)
+        ttk.Checkbutton(hv_options_frame, text=tr("hv_rms"), variable=self.plot_hv_rms_var, bootstyle="square-toggle").pack(side="left", padx=4)
+        ttk.Checkbutton(hv_options_frame, text=tr("connect_hv"), variable=self.plot_connect_hv_var, bootstyle="square-toggle").pack(side="left", padx=4)
+        ttk.Separator(hv_options_frame, orient="vertical").pack(side="left", fill="y", padx=8)
+        ttk.Checkbutton(hv_options_frame, text=tr("same_window"), variable=self.plot_same_window_var, bootstyle="square-toggle").pack(side="left", padx=4)
 
         stats_bar = ttk.Frame(self.tab_folder)
         stats_bar.pack(fill="x", padx=10, pady=(2, 5))
@@ -1671,6 +1654,7 @@ class GazdaAppGUI(ttk.Window):
         self.tree_folder.bind("<Button-3>", self.show_context_menu)
         self.tree_folder.bind("<Button-2>", self.show_context_menu)
 
+    # Vytvorí záložku Funkcie (prihlásenie a spúšťanie funkcií z modulu 'funkcie').
     def setup_functions_tab(self):
         self.user_info_frame = ttk.LabelFrame(self.tab_functions, text=tr("user_frame"), padding=12)
         self.user_info_frame.pack(fill="x", padx=10, pady=10)
@@ -1757,11 +1741,13 @@ class GazdaAppGUI(ttk.Window):
         exec_frame.columnconfigure(1, weight=1)
         exec_frame.rowconfigure(3, weight=1)
 
+    # Zobrazí/skryje zadávané prístupové kódy.
     def toggle_show_codes(self):
         show_char = "" if self.show_codes_var.get() else "*"
         self.entry_code1.config(show=show_char)
         self.entry_code2.config(show=show_char)
 
+    # Prihlási používateľa do ITk DB a načíta zoznam funkcií z externého modulu.
     def on_login_and_load_functions(self):
         code1 = self.access_code1_var.get().strip()
         code2 = self.access_code2_var.get().strip()
@@ -1821,6 +1807,7 @@ class GazdaAppGUI(ttk.Window):
         except Exception as e:
             messagebox.showerror(tr("err_title"), tr("auth_fail", e=e))
 
+    # Zobrazí popis (docstring) vybranej funkcie.
     def display_function_description(self, event=None):
         fn_name = self.selected_fn_var.get()
         if not fn_name or fn_name not in self.loaded_functions:
@@ -1834,6 +1821,7 @@ class GazdaAppGUI(ttk.Window):
         self.fn_desc_text.insert(tk.END, tr("fn_desc_fmt", fn=fn_name, doc=doc))
         self.fn_desc_text.config(state="disabled")
 
+    # Spustí vybranú funkciu s argumentmi zo vstupného poľa v samostatnom vlákne.
     def execute_selected_function(self):
         fn_name = self.selected_fn_var.get()
         if not fn_name or fn_name not in self.loaded_functions:
@@ -1873,6 +1861,7 @@ class GazdaAppGUI(ttk.Window):
                 except Exception:
                     args_list.append(part)
 
+        # Zavolá funkciu na pozadí a výsledok odovzdá GUI vláknu.
         def run_in_thread():
             try:
                 result = fn_obj(*args_list)
@@ -1882,18 +1871,21 @@ class GazdaAppGUI(ttk.Window):
 
         threading.Thread(target=run_in_thread, daemon=True).start()
 
+    # Po úspešnom behu funkcie zastaví indikátor a zobrazí výsledok.
     def on_function_success(self, fn_name, result):
         self.fn_progress.stop()
         self.btn_exec.config(state="normal")
         self.fn_status_label.config(text=tr("fn_done"), bootstyle="success")
         messagebox.showinfo(tr("result_title"), tr("fn_success_msg", fn=fn_name, r=result))
 
+    # Po chybe funkcie zastaví indikátor a zobrazí chybové hlásenie.
     def on_function_error(self, fn_name, error):
         self.fn_progress.stop()
         self.btn_exec.config(state="normal")
         self.fn_status_label.config(text=tr("fn_error"), bootstyle="danger")
         messagebox.showerror(tr("err_title"), tr("err_fn_exec", fn=fn_name, e=error))
 
+    # Vytvorí záložku Class Inspector.
     def setup_class_tab(self):
         main_frame = ttk.LabelFrame(self.tab_class, text=tr("class_frame"), padding=10)
         main_frame.pack(fill="both", expand=True, padx=10, pady=10)
@@ -1926,6 +1918,7 @@ class GazdaAppGUI(ttk.Window):
         self.classes_dict = {}
         self.load_classes()
 
+    # Načíta zoznam tried z externého modulu do výberového zoznamu.
     def load_classes(self):
         self.classes_dict.clear()
 
@@ -1951,6 +1944,7 @@ class GazdaAppGUI(ttk.Window):
             self.class_info_text.delete("1.0", tk.END)
             self.class_info_text.insert(tk.END, tr("cls_none"))
 
+    # Zobrazí informácie o vybranej triede (dedičnosť, dokumentácia, metódy, atribúty).
     def display_class_info(self, event=None):
         class_name = self.selected_class_var.get()
         if not class_name or class_name not in self.classes_dict:
@@ -1960,7 +1954,7 @@ class GazdaAppGUI(ttk.Window):
 
         docstring = inspect.getdoc(cls_obj) or tr("cls_no_doc")
         bases = [b.__name__ for b in cls_obj.__bases__]
-        methods = [name for name, func in inspect.getmembers(cls_obj, predicate=inspect.isroutine)]
+        methods = [name for name, _ in inspect.getmembers(cls_obj, predicate=inspect.isroutine)]
         attributes = [name for name in cls_obj.__dict__.keys() if not name.startswith('__')]
 
         output = [
@@ -1977,6 +1971,7 @@ class GazdaAppGUI(ttk.Window):
         self.class_info_text.delete("1.0", tk.END)
         self.class_info_text.insert(tk.END, "\n".join(output))
 
+    # Vytvorí záložku About.
     def setup_about_tab(self):
         main_frame = ttk.LabelFrame(self.tab_about, text=tr("about_frame"), padding=10)
         main_frame.pack(fill="both", expand=True, padx=10, pady=10)
@@ -1997,6 +1992,7 @@ class GazdaAppGUI(ttk.Window):
 
         self.fill_about_text()
 
+    # Otvorí v prehliadači odkaz, na ktorý sa kliklo v texte About.
     def _on_about_link_click(self, event):
         idx = self.about_text.index(f"@{event.x},{event.y}")
         ranges = self.about_text.tag_ranges("git_link")
@@ -2008,6 +2004,7 @@ class GazdaAppGUI(ttk.Window):
                     webbrowser.open(url)
                 break
 
+    # Naplní záložku About textom v aktuálnom jazyku.
     def fill_about_text(self):
         self.about_text.config(state="normal")
         self.about_text.delete("1.0", tk.END)
@@ -2032,6 +2029,7 @@ class GazdaAppGUI(ttk.Window):
 
     # ------------------------------------------------------------------ Nastavenia & jazyk
 
+    # Vytvorí záložku Nastavenia (jazyk, priečinky, režim, voľby popisov grafu).
     def setup_settings_tab(self):
         # 1. Jazyk & Farebný režim (Dark / Light)
         lang_frame = ttk.LabelFrame(self.tab_settings, text=tr("set_lang_frame"), padding=15)
@@ -2140,6 +2138,7 @@ class GazdaAppGUI(ttk.Window):
             justify="left"
         ).pack(anchor="w", padx=5, pady=(0, 5))
 
+    # Uloží novú cestu k priečinku s dátami a znovu ho prehľadá.
     def on_data_folder_changed(self):
         new_path = self.folder_path_var.get().strip()
         if not new_path:
@@ -2149,6 +2148,7 @@ class GazdaAppGUI(ttk.Window):
         save_settings(SETTINGS)
         self.scan_folder_json_files()
 
+    # Uloží novú cestu k priečinku pre grafy (vytvorí ho, ak neexistuje).
     def on_graphs_folder_changed(self):
         new_path = self.graphs_folder_var.get().strip()
         if not new_path:
@@ -2161,6 +2161,7 @@ class GazdaAppGUI(ttk.Window):
         SETTINGS["graphs_folder"] = new_path
         save_settings(SETTINGS)
 
+    # Otvorí dialóg na výber priečinka pre grafy.
     def browse_graphs_folder(self):
         initial = self.graphs_folder_var.get().strip() or self.get_graphs_folder()
         selected_dir = filedialog.askdirectory(
@@ -2171,10 +2172,12 @@ class GazdaAppGUI(ttk.Window):
             self.graphs_folder_var.set(selected_dir)
             self.on_graphs_folder_changed()
 
+    # Prepne jazyk podľa výberu v rozbaľovacom zozname.
     def on_language_selected(self, event=None):
         idx = self.lang_combo.current()
         self.set_language(LANG_CODES[idx] if 0 <= idx < len(LANG_CODES) else "sk")
 
+    # Nastaví jazyk aplikácie, uloží ho a prekreslí všetky texty.
     def set_language(self, code):
         global LANG
         if code == LANG:
@@ -2184,29 +2187,35 @@ class GazdaAppGUI(ttk.Window):
         save_settings(SETTINGS)
         self.retranslate_ui()
 
+    # Uloží voľbu zobrazenia popisových prepínačov grafu a aktualizuje ich viditeľnosť.
     def on_label_options_toggled(self):
         SETTINGS["show_label_options"] = bool(self.show_label_options_var.get())
         save_settings(SETTINGS)
         self.apply_label_options_visibility()
 
+    # Zobrazí alebo skryje prepínače popisov grafu (SN / Dátum / Stav / VBD).
     def apply_label_options_visibility(self):
         if self.show_label_options_var.get():
             self.label_opts_frame.pack(side="left", fill="y", before=self.graph_sep_main)
         else:
             self.label_opts_frame.pack_forget()
 
+    # Vráti interný kód vybraného filtra stavu (all / passed / failed).
     def get_status_code(self):
         i = self.status_combo.current()
         return STATUS_CODES[i] if 0 <= i < len(STATUS_CODES) else "all"
 
+    # Vráti interný kód vybraného stĺpca zoradenia.
     def get_sort_code(self):
         i = self.sort_combo.current()
         return SORT_CODES[i] if 0 <= i < len(SORT_CODES) else "date"
 
+    # Vráti interný kód smeru zoradenia (asc / desc).
     def get_order_code(self):
         i = self.order_combo.current()
         return ORDER_CODES[i] if 0 <= i < len(ORDER_CODES) else "desc"
 
+    # Nastaví zoradenie podľa stĺpca (opakované kliknutie prepne smer).
     def set_sort_column(self, col_code):
         if self.get_sort_code() == col_code:
             self.order_combo.current(1 if self.get_order_code() == "asc" else 0)
@@ -2215,6 +2224,7 @@ class GazdaAppGUI(ttk.Window):
             self.order_combo.current(0)
         self.refresh_tree_display()
 
+    # Znovu zostaví zoznam sekcií JSON-u (po zmene jazyka alebo načítaní).
     def rebuild_section_options(self):
         if self.current_json_data is None:
             return
@@ -2225,6 +2235,7 @@ class GazdaAppGUI(ttk.Window):
         self.json_section_combo['values'] = options
         self.json_section_combo.current(min(idx, len(options) - 1))
 
+    # Rekurzívne prepíše texty widgetov na aktuálny jazyk.
     def _retranslate_widget_tree(self, parent):
         for w in parent.winfo_children():
             try:
@@ -2238,6 +2249,7 @@ class GazdaAppGUI(ttk.Window):
                     pass
             self._retranslate_widget_tree(w)
 
+    # Prepne všetky texty v aplikácii na aktuálny jazyk.
     def retranslate_ui(self):
         """Prepne všetky texty v aplikácii na aktuálny jazyk (LANG)."""
         self._retranslate_widget_tree(self)
@@ -2281,6 +2293,7 @@ class GazdaAppGUI(ttk.Window):
         self.display_function_description()
         self.scan_folder_json_files()
 
+    # Otvorí dialóg na výber priečinka s JSON súbormi.
     def browse_folder(self):
         initial = self.folder_path_var.get().strip()
         selected_dir = filedialog.askdirectory(
@@ -2291,14 +2304,17 @@ class GazdaAppGUI(ttk.Window):
             self.folder_path_var.set(selected_dir)
             self.on_data_folder_changed()
 
+    # Rozbalí všetky moduly v tabuľke.
     def expand_all_nodes(self):
         for parent in self.tree_folder.get_children():
             self.tree_folder.item(parent, open=True)
 
+    # Zbalí všetky moduly v tabuľke.
     def collapse_all_nodes(self):
         for parent in self.tree_folder.get_children():
             self.tree_folder.item(parent, open=False)
 
+    # Aktualizuje v Nastaveniach text s počtom načítaných súborov a modulov.
     def _update_settings_data_count(self, file_count=0, module_count=0, status_msg=None):
         if not hasattr(self, "settings_data_count_label"):
             return
@@ -2311,6 +2327,7 @@ class GazdaAppGUI(ttk.Window):
         else:
             self.settings_data_count_label.config(text=tr("loaded_files_none"))
 
+    # Prehľadá priečinok s dátami, načíta JSON súbory a obnoví tabuľku.
     def scan_folder_json_files(self):
         folder_path = self.folder_path_var.get().strip()
         self.raw_folder_data.clear()
@@ -2399,7 +2416,14 @@ class GazdaAppGUI(ttk.Window):
         self._update_settings_data_count(len(json_files), len(self.raw_folder_data))
         self.refresh_tree_display()
 
+    # Prekreslí tabuľku testov podľa vyhľadávania, filtrov a zoradenia (zoskupené podľa modulu).
     def refresh_tree_display(self):
+        # zapamätá si rozbalené moduly (podľa SN), aby sa po prekreslení nezbalili
+        open_sns = {
+            self.tree_folder.item(i, "tags")[1]
+            for i in self.tree_folder.get_children()
+            if self.tree_folder.item(i, "open") and len(self.tree_folder.item(i, "tags")) >= 2
+        }
         for item in self.tree_folder.get_children():
             self.tree_folder.delete(item)
 
@@ -2470,6 +2494,7 @@ class GazdaAppGUI(ttk.Window):
 
             filtered_modules[sn] = matching_records
 
+        # Vráti kľúč na zoradenie modulov podľa zvoleného kritéria.
         def get_module_sort_key(sn_key):
             records = filtered_modules[sn_key]
             if sort_by == "date":
@@ -2519,7 +2544,7 @@ class GazdaAppGUI(ttk.Window):
                 "end",
                 text=tr("module_node", sn=sn),
                 values=(parent_chk, tr("n_tests", n=mod_total), "", "", mod_status),
-                open=False,
+                open=sn in open_sns,
                 tags=("module_parent", sn)
             )
 
@@ -2552,6 +2577,24 @@ class GazdaAppGUI(ttk.Window):
             bootstyle="info"
         )
 
+    # Prepíše zaškrtávacie políčka (☑ / ☒ / ☐) priamo v existujúcich riadkoch podľa checked_paths.
+    # Strom sa neprestavuje, takže rozbalené moduly zostanú rozbalené.
+    def _sync_checkboxes(self):
+        for parent_id in self.tree_folder.get_children():
+            states = []
+            for cid in self.tree_folder.get_children(parent_id):
+                ctags = self.tree_folder.item(cid, "tags")
+                checked = len(ctags) >= 2 and ctags[1] in self.checked_paths
+                states.append(checked)
+                self.tree_folder.set(cid, "chk", "☑" if checked else "☐")
+            if states and all(states):
+                self.tree_folder.set(parent_id, "chk", "☑")
+            elif any(states):
+                self.tree_folder.set(parent_id, "chk", "☒")
+            else:
+                self.tree_folder.set(parent_id, "chk", "☐")
+
+    # Po kliknutí na stĺpec výberu zaškrtne/odškrtne súbor alebo celý modul.
     def on_tree_click(self, event):
         col = self.tree_folder.identify_column(event.x)
         item_id = self.tree_folder.identify_row(event.y)
@@ -2581,8 +2624,9 @@ class GazdaAppGUI(ttk.Window):
                 else:
                     self.checked_paths.add(file_path)
 
-            self.refresh_tree_display()
+            self._sync_checkboxes()
 
+    # Označí všetky aktuálne zobrazené testy.
     def select_all_visible_items(self):
         for parent_id in self.tree_folder.get_children():
             children = self.tree_folder.get_children(parent_id)
@@ -2590,12 +2634,14 @@ class GazdaAppGUI(ttk.Window):
                 ctags = self.tree_folder.item(cid, "tags")
                 if len(ctags) >= 2:
                     self.checked_paths.add(ctags[1])
-        self.refresh_tree_display()
+        self._sync_checkboxes()
 
+    # Zruší označenie všetkých testov.
     def deselect_all_items(self):
         self.checked_paths.clear()
-        self.refresh_tree_display()
+        self._sync_checkboxes()
 
+    # Označí všetky zobrazené testy, alebo ak už sú všetky označené, označenie zruší.
     def toggle_all_checkboxes(self):
         all_visible = []
         for parent_id in self.tree_folder.get_children():
@@ -2610,12 +2656,14 @@ class GazdaAppGUI(ttk.Window):
         else:
             self.select_all_visible_items()
 
+    # Zobrazí kontextové menu pri pravom kliknutí na riadok.
     def show_context_menu(self, event):
         item_id = self.tree_folder.identify_row(event.y)
         if item_id:
             self.tree_folder.selection_set(item_id)
             self.context_menu.post(event.x_root, event.y_root)
 
+    # Vráti SN, názov súboru a cestu k súboru z vybraného riadku tabuľky.
     def get_selected_sn_and_file_info(self):
         selected_items = self.tree_folder.selection()
         if not selected_items:
@@ -2642,6 +2690,7 @@ class GazdaAppGUI(ttk.Window):
 
         return sn, filename, filepath
 
+    # Skopíruje SN vybraného riadku do schránky.
     def copy_selected_sn(self):
         sn, _, _ = self.get_selected_sn_and_file_info()
         if sn:
@@ -2649,6 +2698,7 @@ class GazdaAppGUI(ttk.Window):
             self.clipboard_append(sn)
             messagebox.showinfo(tr("copy_title"), tr("copied_sn", v=sn))
 
+    # Skopíruje názov súboru vybraného riadku do schránky.
     def copy_selected_filename(self):
         _, filename, _ = self.get_selected_sn_and_file_info()
         if filename:
@@ -2656,6 +2706,7 @@ class GazdaAppGUI(ttk.Window):
             self.clipboard_append(filename)
             messagebox.showinfo(tr("copy_title"), tr("copied_name", v=filename))
 
+    # Skopíruje celú cestu k súboru vybraného riadku do schránky.
     def copy_selected_filepath(self):
         _, _, filepath = self.get_selected_sn_and_file_info()
         if filepath:
@@ -2663,6 +2714,7 @@ class GazdaAppGUI(ttk.Window):
             self.clipboard_append(filepath)
             messagebox.showinfo(tr("copy_title"), tr("copied_path", v=filepath))
 
+    # Vráti cesty k označeným súborom (alebo k súborom vybraných riadkov/modulov).
     def get_selected_folder_file_paths(self):
         if self.checked_paths:
             return list(self.checked_paths)
@@ -2685,31 +2737,9 @@ class GazdaAppGUI(ttk.Window):
 
         return file_paths
 
-    def plot_selected_folder_results(self):
-        file_paths = self.get_selected_folder_file_paths()
-
-        if not file_paths:
-            messagebox.showwarning(
-                tr("warn_title"),
-                tr("msg_select_files")
-            )
-            return
-
-        try:
-            import matplotlib.pyplot as plt
-            from matplotlib.lines import Line2D
-        except ImportError:
-            messagebox.showerror(
-                tr("err_library"),
-                tr("msg_matplotlib")
-            )
-            return
-
-        valid_curves = []
-        recovery_notes = []
-        hv_stability_records = []
-        VBD_time = []
-        connect_pts = self.plot_connect_points_var.get()
+    # Načíta označené JSON súbory a roztriedi ich na I-V krivky, recovery záznamy a HV stability záznamy.
+    def _collect_plot_records(self, file_paths):
+        iv_curves, recovery_notes, hv_records = [], [], []
 
         for path in file_paths:
             try:
@@ -2717,371 +2747,270 @@ class GazdaAppGUI(ttk.Window):
                     data = json.load(f)
 
                 filename = os.path.basename(path)
-                sn = extract_serial_number(data, filename)
-                raw_date = data.get("date") or data.get("cts") or "N/A"
-                date_str, date_dt = parse_date(raw_date)
-                passed_status = data.get("passed")
+                date_str, date_dt = parse_date(data.get("date") or data.get("cts") or "N/A")
+                base = {
+                    "sn": extract_serial_number(data, filename),
+                    "date": date_str,
+                    "date_dt": date_dt,
+                    "passed": data.get("passed"),
+                    "filename": filename,
+                }
 
+                # HV stability záznam
                 if is_hv_stability_record(data, filename):
-                    hv_parsed = extract_hv_stability_data(data)
-                    if hv_parsed and (hv_parsed["current_vals"] is not None or hv_parsed["current_rms_vals"] is not None):
-                        hv_stability_records.append({
-                            "hv": hv_parsed,
-                            "passed": passed_status,
-                            "sn": sn,
-                            "date": date_str,
-                            "date_dt": date_dt,
-                            "filename": filename,
-                        })
+                    hv = extract_hv_stability_data(data)
+                    if hv:
+                        hv_records.append({**base, "hv": hv})
                         continue
 
+                # I-V krivka (napätie + prúd)
                 results = data.get("results", [])
                 voltage_vals, current_vals, vbd_val, _, _ = extract_iv_data_from_results(results)
-
                 if voltage_vals is not None and current_vals is not None:
-                    valid_curves.append({
-                        "voltage": voltage_vals,
-                        "current": current_vals,
-                        "vbd": vbd_val,
-                        "passed": passed_status,
-                        "sn": sn,
-                        "date": date_str,
-                        "date_dt": date_dt,
-                        "filename": filename
+                    iv_curves.append({**base, "voltage": voltage_vals, "current": current_vals, "vbd": vbd_val})
+                    continue
+
+                # Recovery záznam (bez I-V dát, obsahuje METHOD / DURATION)
+                method_val = duration_val = None
+                if isinstance(results, list):
+                    for item in results:
+                        if isinstance(item, dict):
+                            code_val = str(item.get("code", "")).upper()
+                            if code_val == "METHOD":
+                                method_val = item.get("value")
+                            elif code_val == "DURATION":
+                                duration_val = item.get("value")
+
+                if (method_val is not None or "recovery" in filename.lower()
+                        or "recovery" in str(data.get("testType", "")).lower()):
+                    recovery_notes.append({
+                        **base,
+                        "method": method_val or "N/A",
+                        "duration": duration_val,
                     })
-                else:
-                    method_val = None
-                    duration_val = None
-                    if isinstance(results, list):
-                        for item in results:
-                            if isinstance(item, dict):
-                                code_val = str(item.get("code", "")).upper()
-                                if code_val == "METHOD":
-                                    method_val = item.get("value")
-                                elif code_val == "DURATION":
-                                    duration_val = item.get("value")
-
-                    if method_val is not None or "recovery" in filename.lower() or "recovery" in str(data.get("testType", "")).lower():
-                        dur_str = tr("plot_duration", v=duration_val) if duration_val is not None else ""
-                        recovery_notes.append({
-                            "sn": sn,
-                            "date": date_str,
-                            "date_dt": date_dt,
-                            "method": method_val or "N/A",
-                            "duration": duration_val,
-                            "label_text": tr("plot_method_line", m=method_val or 'N/A', dur=dur_str, d=date_str),
-                            "filename": filename
-                        })
-
             except Exception:
                 continue
 
-        if not valid_curves and not recovery_notes and not hv_stability_records:
-            messagebox.showerror(
-                tr("err_data"),
-                tr("msg_no_valid_folder")
-            )
-            return
+        return iv_curves, recovery_notes, hv_records
 
-        if hv_stability_records and not self.plot_hv_current_var.get() and not self.plot_hv_rms_var.get():
-            messagebox.showwarning(
-                tr("warn_title"),
-                tr("msg_hv_pick_curve")
-            )
-            if not valid_curves and not recovery_notes:
-                return
+    # Spojí recovery a HV stability záznamy do jedného zoznamu "udalostí" s rovnakou logikou:
+    # každá udalosť má popis v legende I-V grafu a (ak je medzi dvoma I-V krivkami) šípku posunu VBD.
+    def _build_events(self, recovery_notes, hv_records):
+        events = []
 
-        plt.close("all")
-        if self.is_dark_mode:
-            plt.style.use("dark_background")
-            grid_alpha = 0.3
-        else:
-            plt.style.use("default")
-            grid_alpha = 0.6
-
-        if hv_stability_records and (self.plot_hv_current_var.get() or self.plot_hv_rms_var.get()):
-            hv_stability_records.sort(key=lambda x: x["date_dt"], reverse=True)
-            fig_hv, ax_hv = plt.subplots(figsize=(10, 6.5))
-
-            show_curr = self.plot_hv_current_var.get()
-            show_rms = self.plot_hv_rms_var.get()
-            plotted_hv_any = False
-
-            hv_sns = {r["sn"] for r in hv_stability_records if r["sn"] and r["sn"] != "N/A"}
-            hv_base_name = "_".join(sorted(hv_sns)) if hv_sns else "HV_Stability"
-
-            for rec in hv_stability_records:
-                hv = rec["hv"]
-                t_vals = hv["time_vals"]
-                prefix_parts = []
-                if self.plot_show_module_var.get() and rec["sn"] != "N/A":
-                    prefix_parts.append(f"SN: {rec['sn']}")
-                if self.plot_show_date_var.get() and rec["date"] != "N/A":
-                    prefix_parts.append(tr("plot_date", v=rec['date']))
-                if self.plot_show_status_var.get() and rec["passed"] is not None:
-                    p_bool = (rec["passed"] is True or str(rec["passed"]).lower() == "true")
-                    prefix_parts.append(tr("plot_status", v='PASSED' if p_bool else 'FAILED'))
-                prefix = " | ".join(prefix_parts) if prefix_parts else rec["filename"]
-
-                if show_curr and hv["current_vals"] is not None:
-                    c_vals = hv["current_vals"]
-                    ax_hv.plot(
-                        t_vals[:len(c_vals)],
-                        c_vals,
-                        marker='o',
-                        markersize=3,
-                        linestyle='-' if connect_pts else 'None',
-                        linewidth=1.5,
-                        label=f"{prefix} — CURRENT"
-                    )
-                    plotted_hv_any = True
-                if show_rms and hv["current_rms_vals"] is not None:
-                    r_vals = hv["current_rms_vals"]
-                    ax_hv.plot(
-                        t_vals[:len(r_vals)],
-                        r_vals,
-                        marker='s',
-                        markersize=3,
-                        linestyle='--' if connect_pts else 'None',
-                        linewidth=1.5,
-                        label=f"{prefix} — CURRENT_RMS"
-                    )
-                    plotted_hv_any = True
-
-            if plotted_hv_any:
-                active_labels = []
-                if show_curr:
-                    active_labels.append("CURRENT")
-                if show_rms:
-                    active_labels.append("CURRENT_RMS")
-                ax_hv.set_title(f"HV Stability — {' & '.join(active_labels)}", fontsize=13, fontweight='bold', pad=12)
-                ax_hv.set_xlabel("Time [s]", fontsize=10)
-                ax_hv.set_ylabel("Current", fontsize=10)
-                ax_hv.grid(True, linestyle='--', alpha=grid_alpha)
-                ax_hv.legend(loc='best', fontsize=8)
-                fig_hv.tight_layout()
-                self.configure_figure_save_action(fig_hv, base_name=hv_base_name)
-            else:
-                plt.close(fig_hv)
-
-            if not valid_curves and not recovery_notes:
-                if plotted_hv_any:
-                    plt.show()
-                else:
-                    messagebox.showwarning(tr("err_data"), tr("msg_no_quantity_folder"))
-                return
-
-        valid_curves.sort(key=lambda x: x["date_dt"], reverse=True)
-
-        all_sns = set()
-        for c in valid_curves:
-            if c["sn"] and c["sn"] != "N/A":
-                all_sns.add(c["sn"])
         for rn in recovery_notes:
-            if rn["sn"] and rn["sn"] != "N/A":
-                all_sns.add(rn["sn"])
+            dur = rn["duration"]
+            dur_str = tr("plot_duration", v=dur) if dur is not None else ""
+            events.append({
+                "tag": "Recovery",
+                "date": rn["date"],
+                "date_dt": rn["date_dt"],
+                "label": tr("plot_method_line", m=rn["method"], dur=dur_str, d=rn["date"]),
+                "label_zero": tr("plot_method_line2", m=rn["method"], dur=dur, d=rn["date"]),
+            })
 
-        single_sn_mode = (len(all_sns) == 1)
-        common_sn = list(all_sns)[0] if single_sn_mode else None
+        for rec in hv_records:
+            vset = rec["hv"].get("set_voltage")
+            dur = rec["hv"].get("test_time")
+            vset = "N/A" if vset is None else vset
+            dur = "N/A" if dur is None else dur
+            events.append({
+                "tag": "HV stability",
+                "date": rec["date"],
+                "date_dt": rec["date_dt"],
+                "label": tr("plot_hv_line", v=vset, dur=dur, d=rec["date"]),
+                "label_zero": tr("plot_hv_line2", v=vset, dur=dur, d=rec["date"]),
+            })
 
-        fig, ax = plt.subplots(figsize=(10, 6.5))
+        return events
 
-        show_sn = self.plot_show_module_var.get() and not single_sn_mode
-        show_date = self.plot_show_date_var.get()
-        show_status = self.plot_show_status_var.get()
-        show_vbd = self.plot_show_vbd_var.get()
+    # Ku každej udalosti nájde najbližšiu I-V krivku pred ňou a po nej a spočíta posun VBD.
+    # Vráti zoznam dvojíc pre šípky; pri nulovom posune nekreslí šípku, ale zmení popis udalosti na "Posun: 0V".
+    def _match_event_shifts(self, events, iv_curves):
+        vbd_points = [c for c in iv_curves if c["vbd"] is not None]
+        pairs = {}
 
-        legend_handles = []
-        legend_labels = []
-        legend_colors = []
-        markers_list = ['o', 's', 'D', '^', 'v', '<', '>', 'p', '*', 'h', 'H', '+', 'x', '|', '_']
-        for idx, curve in enumerate(valid_curves):
-            label_parts = []
+        for ev in sorted(events, key=lambda e: e["date_dt"]):
+            before = [c for c in vbd_points if c["date_dt"] < ev["date_dt"]]
+            after = [c for c in vbd_points if c["date_dt"] > ev["date_dt"]]
+            if not before or not after:
+                continue
 
-            if show_sn and curve["sn"] != "N/A":
-                label_parts.append(f"SN: {curve['sn']}")
+            start = max(before, key=lambda c: c["date_dt"])
+            end = min(after, key=lambda c: c["date_dt"])
+            diff = end["vbd"] - start["vbd"]
 
-            if show_date and curve["date"] != "N/A":
-                label_parts.append(tr("plot_date", v=curve['date']))
+            if diff == 0:
+                ev["label"] = ev["label_zero"]
+                continue
 
-            if show_status and curve["passed"] is not None:
-                p_bool = (curve["passed"] is True or str(curve["passed"]).lower() == "true")
-                p_str = "PASSED" if p_bool else "FAILED"
-                label_parts.append(tr("plot_status", v=p_str))
+            key = (start["filename"], end["filename"])
+            entry = pairs.setdefault(key, {"start": start, "end": end, "diff": diff, "tags": []})
+            entry["tags"].append(f"{ev['tag']}: {ev['date']}")
 
-            if show_vbd and curve["vbd"] is not None:
-                label_parts.append(f"VBD: {curve['vbd']} V")
+        return list(pairs.values())
 
-            if not label_parts:
-                label_parts.append(curve["filename"][:25] + "...")
+    # Zloží popis záznamu do legendy podľa zapnutých možností (SN / Dátum / Stav / VBD).
+    def _build_label(self, rec, show_sn, with_vbd=False):
+        parts = []
+        if show_sn and rec["sn"] != "N/A":
+            parts.append(f"SN: {rec['sn']}")
+        if self.plot_show_date_var.get() and rec["date"] != "N/A":
+            parts.append(tr("plot_date", v=rec["date"]))
+        if self.plot_show_status_var.get() and rec["passed"] is not None:
+            ok = rec["passed"] is True or str(rec["passed"]).lower() == "true"
+            parts.append(tr("plot_status", v="PASSED" if ok else "FAILED"))
+        if with_vbd and self.plot_show_vbd_var.get() and rec["vbd"] is not None:
+            parts.append(f"VBD: {rec['vbd']} V")
+        return " | ".join(parts)
 
-            label_str = " | ".join(label_parts)
-            current_marker = markers_list[idx % len(markers_list)]
+    # Vykreslí I-V krivky (so zvislou čiarou VBD), udalosti (Recovery / HV stability) v legende
+    # a šípky posunu VBD medzi meraniami pred a po udalosti.
+    def _draw_iv_panel(self, ax, iv_curves, events, show_sn, title, grid_alpha):
+        from matplotlib.lines import Line2D
+
+        dark = self.is_dark_mode
+        connect_pts = self.plot_connect_iv_var.get()
+        markers = ['o', 's', 'D', '^', 'v', '<', '>', 'p', '*', 'h', 'H', '+', 'x', '|', '_']
+        event_color = "darkorange" if dark else "#fd7e14"
+        arrow_color = "orange" if dark else "darkorange"
+
+        iv_curves.sort(key=lambda c: c["date_dt"], reverse=True)
+
+        # krivky: (čas, handle, popis, farba textu v legende)
+        legend_items = []
+        for idx, curve in enumerate(iv_curves):
             line, = ax.plot(
-                curve["voltage"],
-                curve["current"],
-                marker=current_marker,
-                markersize=6,
-                linestyle='-' if connect_pts else 'None',
-                linewidth=1.5
+                curve["voltage"], curve["current"],
+                marker=markers[idx % len(markers)], markersize=6,
+                linestyle='-' if connect_pts else 'None', linewidth=1.5
             )
+            if curve["vbd"] is not None:
+                ax.axvline(x=curve["vbd"], color=line.get_color(), linestyle='--', alpha=0.6, linewidth=1.2)
 
-            if curve["vbd"] is not None and isinstance(curve["vbd"], (int, float)) and abs(curve["vbd"]) < 1e6:
-                ax.axvline(
-                    x=curve["vbd"],
-                    color=line.get_color(),
-                    linestyle='--',
-                    alpha=0.6,
-                    linewidth=1.2
-                )
-                VBD_time.append((curve["vbd"], curve["date_dt"], curve["sn"]))
-
-            p_bool = (curve["passed"] is True or str(curve["passed"]).lower() == "true")
-            if p_bool:
-                col_hex = "#2ee59d" if self.is_dark_mode else "#198754"
+            ok = curve["passed"] is True or str(curve["passed"]).lower() == "true"
+            if ok:
+                color = "#2ee59d" if dark else "#198754"
             else:
-                col_hex = "#ff4d4d" if self.is_dark_mode else "#dc3545"
+                color = "#ff4d4d" if dark else "#dc3545"
+            label = self._build_label(curve, show_sn, with_vbd=True) or curve["filename"]
+            legend_items.append((curve["date_dt"], line, label, color))
 
-            legend_handles.append(line)
-            legend_labels.append(label_str)
-            legend_colors.append(col_hex)
+        # udalosti sa musia spracovať pred legendou (pri nulovom posune menia svoj popis)
+        shifts = self._match_event_shifts(events, iv_curves)
+        for ev in events:
+            handle = Line2D([0], [0], color="darkorange", marker='o', markersize=3)
+            legend_items.append((ev["date_dt"], handle, ev["label"], event_color))
 
-        vbd_points = []
-        for curve in valid_curves:
-            vbd_val = curve.get("vbd")
-            if vbd_val is not None and isinstance(vbd_val, (int, float)) and abs(vbd_val) < 1e6:
-                vbd_points.append(curve)
+        legend_items.sort(key=lambda x: x[0], reverse=True)
 
-        vbd_points.sort(key=lambda x: x["date_dt"])
-        recovery_notes.sort(key=lambda x: x["date_dt"])
-
-        arrow_pairs = []
-        seen_pairs = set()
-
-        if recovery_notes and vbd_points:
-            for rn in recovery_notes:
-                rec_dt = rn["date_dt"]
-
-                before_candidates = [c for c in vbd_points if c["date_dt"] < rec_dt]
-                target_before = max(before_candidates, key=lambda x: x["date_dt"]) if before_candidates else None
-
-                after_candidates = [c for c in vbd_points if c["date_dt"] > rec_dt]
-                target_after = min(after_candidates, key=lambda x: x["date_dt"]) if after_candidates else None
-
-                if target_before and target_after:
-                    vbd_start = target_before["vbd"]
-                    vbd_end = target_after["vbd"]
-                    vbd_diff = vbd_end - vbd_start
-
-                    rn["vbd_diff"] = vbd_diff
-
-                    if vbd_diff == 0:
-                        dur_val = rn.get("duration")
-                        rn["label_text"] = tr("plot_method_line2", m=rn.get('method', 'N/A'), dur=dur_val, d=rn['date'])
-                        rn["is_failed"] = True
-                    else:
-                        rn["is_failed"] = False
-                        pair_key = (target_before["filename"], target_after["filename"])
-                        if pair_key not in seen_pairs:
-                            seen_pairs.add(pair_key)
-                            arrow_pairs.append((target_before, target_after, rn["date"], vbd_diff))
-                else:
-                    rn["is_failed"] = False
-
-        combined_items = []
-        for c, h, l, col in zip(valid_curves, legend_handles, legend_labels, legend_colors):
-            combined_items.append({
-                "dt": c["date_dt"],
-                "type": "curve",
-                "handle": h,
-                "label": l,
-                "color": col
-            })
-
-        for rn in recovery_notes:
-            dummy_handle = Line2D([0], [0], color="darkorange", marker='o', markersize=3)
-            fail_col = "darkorange" if self.is_dark_mode else "#fd7e14"
-            col = fail_col if rn.get("is_failed") else ("darkorange" if self.is_dark_mode else "#fd7e14")
-            combined_items.append({
-                "dt": rn["date_dt"],
-                "type": "recovery",
-                "handle": dummy_handle,
-                "label": rn["label_text"],
-                "color": col
-            })
-
-        combined_items.sort(key=lambda x: x["dt"], reverse=True)
-
-        final_handles = [item["handle"] for item in combined_items]
-        final_labels = [item["label"] for item in combined_items]
-        final_colors = [item["color"] for item in combined_items]
-
-        if single_sn_mode:
-            title_str = tr("plot_title_sn", sn=common_sn)
-        else:
-            title_str = tr("plot_title_cmp")
-
-        ax.set_title(title_str, fontsize=13, fontweight='bold', pad=12)
+        ax.set_title(title, fontsize=13, fontweight='bold', pad=12)
         ax.set_xlabel("Voltage [V]", fontsize=10)
         ax.set_ylabel("Current [nA]", fontsize=10)
         ax.grid(True, linestyle='--', alpha=grid_alpha)
 
-        if final_handles:
-            leg = ax.legend(final_handles, final_labels, loc='upper left', bbox_to_anchor=(0.03, 0.97), fontsize=8)
-            for text, col in zip(leg.get_texts(), final_colors):
-                text.set_color(col)
+        if legend_items:
+            leg = ax.legend([i[1] for i in legend_items], [i[2] for i in legend_items],
+                            loc='upper left', bbox_to_anchor=(0.03, 0.97), fontsize=8)
+            for text, item in zip(leg.get_texts(), legend_items):
+                text.set_color(item[3])
 
-        if arrow_pairs:
-            y_min, y_max = ax.get_ylim()
-            total_pairs = len(arrow_pairs)
+        # šípky posunu VBD
+        y_min, y_max = ax.get_ylim()
+        for i, shift in enumerate(shifts):
+            vbd_start, vbd_end = shift["start"]["vbd"], shift["end"]["vbd"]
 
-            for i, (target_before, target_after, rec_date_str, vbd_diff) in enumerate(arrow_pairs):
-                vbd_start = target_before["vbd"]
-                vbd_end = target_after["vbd"]
+            if len(shifts) == 1:
+                y_arrow = y_min + (y_max - y_min) * 0.75
+            else:
+                y_arrow = y_min + (y_max - y_min) * (0.68 + 0.22 * i / (len(shifts) - 1))
 
-                if total_pairs == 1:
-                    y_arrow = y_min + (y_max - y_min) * 0.75
-                else:
-                    fraction = 0.68 + (0.22 * (i / (total_pairs - 1)))
-                    y_arrow = y_min + (y_max - y_min) * fraction
+            ax.annotate(
+                '', xy=(vbd_end, y_arrow), xytext=(vbd_start, y_arrow),
+                arrowprops=dict(arrowstyle="->" if vbd_end > vbd_start else "<-",
+                                color=arrow_color, lw=2, mutation_scale=15)
+            )
+            ax.text(
+                (vbd_start + vbd_end) / 2,
+                y_arrow + (y_max - y_min) * 0.025,
+                tr("plot_vbd_shift", s=f" ({', '.join(shift['tags'])})", d=f"{shift['diff']:+.1f} V"),
+                horizontalalignment='center', fontsize=8.5, fontweight='bold', color=arrow_color
+            )
 
-                if vbd_start - vbd_end < 0:
-                    arrow_style = "->"
-                elif vbd_start - vbd_end > 0:
-                    arrow_style = "<-"
-                else:
-                    arrow_style = "-|>"
+    # Vykreslí označené testy z priečinka: I-V krivky, udalosti (Recovery aj HV stability) a HV stability graf.
+    # Prepínač 'Jedno okno' určuje, či sa I-V a HV stability graf zobrazia v jednom okne
+    # (plt.subplot_mosaic) alebo ako dva samostatné grafy.
+    def plot_selected_folder_results(self):
+        file_paths = self.get_selected_folder_file_paths()
+        if not file_paths:
+            messagebox.showwarning(tr("warn_title"), tr("msg_select_files"))
+            return
 
-                ax.annotate(
-                    '',
-                    xy=(vbd_end, y_arrow),
-                    xytext=(vbd_start, y_arrow),
-                    arrowprops=dict(
-                        arrowstyle=arrow_style,
-                        color="orange" if self.is_dark_mode else "darkorange",
-                        lw=2,
-                        mutation_scale=15
-                    )
-                )
+        try:
+            import matplotlib.pyplot as plt
+        except ImportError:
+            messagebox.showerror(tr("err_library"), tr("msg_matplotlib"))
+            return
 
-                diff_str = f"{vbd_diff:+.1f} V"
-                label_suffix = f" (Recovery: {rec_date_str})" if rec_date_str else ""
+        iv_curves, recovery_notes, hv_records = self._collect_plot_records(file_paths)
+        if not (iv_curves or recovery_notes or hv_records):
+            messagebox.showerror(tr("err_data"), tr("msg_no_valid_folder"))
+            return
 
-                ax.text(
-                    (vbd_start + vbd_end) / 2,
-                    y_arrow + (y_max - y_min) * 0.025,
-                    tr("plot_vbd_shift", s=label_suffix, d=diff_str),
-                    horizontalalignment='center',
-                    fontsize=8.5,
-                    fontweight='bold',
-                    color="orange" if self.is_dark_mode else "darkorange"
-                )
+        has_iv = bool(iv_curves or recovery_notes)
 
-        plt.tight_layout()
-        iv_base_name = "_".join(sorted(all_sns)) if all_sns else "graph"
-        self.configure_figure_save_action(fig, base_name=iv_base_name)
+        if hv_records and not (self.plot_hv_current_var.get() or self.plot_hv_rms_var.get()):
+            messagebox.showwarning(tr("warn_title"), tr("msg_hv_pick_curve"))
+            if not has_iv:
+                return
+
+        # HV stability záznamy, ktoré obsahujú zvolenú veličinu (CURRENT / CURRENT_RMS)
+        hv_plot_records = [r for r in hv_records if self._hv_has_data(r["hv"])]
+        show_hv = bool(hv_plot_records)
+
+        if not has_iv and not show_hv:
+            messagebox.showwarning(tr("err_data"), tr("msg_no_quantity_folder"))
+            return
+
+        plt.close("all")
+        grid_alpha = self._apply_plot_style()
+
+        sns = {r["sn"] for r in iv_curves + recovery_notes + hv_records if r["sn"] and r["sn"] != "N/A"}
+        single_sn = len(sns) == 1
+        show_sn = self.plot_show_module_var.get() and not single_sn
+        title = tr("plot_title_sn", sn=next(iter(sns))) if single_sn else tr("plot_title_cmp")
+        base_name = "_".join(sorted(sns)) if sns else "graph"
+
+        # rozloženie: jedno okno (mosaic) alebo samostatné okná
+        figs = []
+        ax_iv = ax_hv = None
+        if has_iv and show_hv and self.plot_same_window_var.get():
+            fig, axes = plt.subplot_mosaic([["iv", "hv"]], figsize=(17, 6.5))
+            figs.append(fig)
+            ax_iv, ax_hv = axes["iv"], axes["hv"]
+        else:
+            if has_iv:
+                fig, ax_iv = plt.subplots(figsize=(10, 6.5))
+                figs.append(fig)
+            if show_hv:
+                fig, ax_hv = plt.subplots(figsize=(10, 6.5))
+                figs.append(fig)
+
+        if ax_iv is not None:
+            events = self._build_events(recovery_notes, hv_records)
+            self._draw_iv_panel(ax_iv, iv_curves, events, show_sn, title, grid_alpha)
+
+        if ax_hv is not None:
+            hv_plot_records.sort(key=lambda r: r["date_dt"], reverse=True)
+            items = [(self._build_label(r, show_sn) or r["filename"], r["hv"]) for r in hv_plot_records]
+            self._draw_hv_stability(ax_hv, items, grid_alpha)
+
+        for fig in figs:
+            fig.tight_layout()
+            self.configure_figure_save_action(fig, base_name=base_name)
         plt.show()
 
+    # Po dvojkliku na súbor ho načíta do záložky Json inspector.
     def on_tree_row_double_click(self, event):
         selected_item = self.tree_folder.selection()
         if not selected_item:
