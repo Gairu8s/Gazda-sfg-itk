@@ -1,0 +1,13 @@
+# výstupy zostavenia
+build/
+dist/
+*.spec
+
+# Python
+__pycache__/
+.venv/
+
+# vznikajú pri behu aplikácie
+settings.json
+data/
+graphs/

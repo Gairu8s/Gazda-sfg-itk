@@ -13,16 +13,26 @@ import itkdb
 import ttkbootstrap as ttk
 import webbrowser
 import tkinter.font as tkfont
+import matplotlib
+matplotlib.use("TkAgg")
 
 UI_FONT_FAMILY = "TkDefaultFont"
 
+# Binárka z PyInstalleru prepisuje LD_LIBRARY_PATH, čo rozbíja systémové programy.
+def _clean_env():
+    env = dict(os.environ)
+    if "LD_LIBRARY_PATH_ORIG" in env:
+        env["LD_LIBRARY_PATH"] = env["LD_LIBRARY_PATH_ORIG"]
+    else:
+        env.pop("LD_LIBRARY_PATH", None)
+    return env
 
 # Zistí cez fontconfig (fc-list), ktoré fonty podporujú slovenčinu.
 def _fonts_supporting_slovak():
     """Vráti množinu rodín fontov, ktoré podľa fontconfigu podporujú slovenčinu."""
     try:
-        out = subprocess.run(["fc-list", ":lang=sk", "family"], capture_output=True,
-                             text=True, timeout=5).stdout
+            out = subprocess.run(["fc-list", ":lang=sk", "family"], capture_output=True,
+                                    text=True, timeout=5, env=_clean_env()).stdout
     except Exception:
         return set()
     fams = set()
@@ -137,8 +147,13 @@ def save_settings(settings):
 
 
 SETTINGS = load_settings()
-os.makedirs(SETTINGS["data_folder"], exist_ok=True)
-os.makedirs(SETTINGS["graphs_folder"], exist_ok=True)
+for _key, _default in (("data_folder", DEFAULT_DATA_FOLDER),
+                       ("graphs_folder", DEFAULT_GRAPHS_FOLDER)):
+    try:
+        os.makedirs(SETTINGS[_key], exist_ok=True)
+    except OSError:
+        SETTINGS[_key] = _default
+        os.makedirs(_default, exist_ok=True)
 
 LANG = SETTINGS["language"]
 LANG_CODES = ["sk", "en"]
@@ -983,9 +998,9 @@ class GazdaAppGUI(ttk.Window):
             if sys.platform.startswith("win"):
                 os.startfile(target)
             elif sys.platform == "darwin":
-                subprocess.Popen(["open", target])
+                subprocess.Popen(["open", target], env=_clean_env())            
             else:
-                subprocess.Popen(["xdg-open", target])
+                subprocess.Popen(["xdg-open", target], env=_clean_env())       
         except Exception as e:
             messagebox.showerror(tr("err_title"), tr("err_open_dir", e=e))
 
@@ -1865,9 +1880,9 @@ class GazdaAppGUI(ttk.Window):
         def run_in_thread():
             try:
                 result = fn_obj(*args_list)
-                self.after(0, lambda: self.on_function_success(fn_name, result))
+                self.after(0, lambda r=result: self.on_function_success(fn_name, r))
             except Exception as e:
-                self.after(0, lambda: self.on_function_error(fn_name, e))
+                self.after(0, lambda err=e: self.on_function_error(fn_name, err))
 
         threading.Thread(target=run_in_thread, daemon=True).start()
 
